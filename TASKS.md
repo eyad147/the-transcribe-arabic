@@ -45,10 +45,10 @@ This file is the execution plan for OpenCode. Work in phase order. Do not skip t
   - Evidence: docs.cohere.com/v2/docs/transcribe-arabic and .../audio-transcription-quickstart, accessed 2026-12-04.
 - [x] Confirm the fixed endpoint, model ID `cohere-transcribe-arabic-07-2026`, required multipart fields, language parameter (`ar`), supported audio formats, response schema, and 25 MB file cap.
   - Evidence: `docs/PROVIDER-AND-AUDIO-VALIDATION.md` §1; response is `{ "text": "..." }` with no timestamps or diarization.
-- [ ] Verify whether the hosted Cohere API accepts a real 15-minute MP3. The documented 25 MB file limit is not proof of a 15-minute duration limit.
-  - **Blocked:** needs `COHERE_API_KEY` and explicit approval for a live call (AGENTS.md forbids spending quota unapproved).
-- [ ] If 15 minutes fails or is unreliable, test 10-minute, 8-minute, and 5–6-minute chunks; select the longest reliable duration with adequate file-size margin.
-  - **Blocked** on the same credentials.
+- [x] Verify whether the hosted Cohere API accepts a real 15-minute MP3. The documented 25 MB file limit is not proof of a 15-minute duration limit.
+  - Evidence: live smoke 2026-12-04 (`docs/evidence/live-provider-smoke-2026-12-04.md`). First attempt → **400** *"all form fields (model, language) must appear before the file part in the multipart body"* (smoke-harness field-order bug); after reordering → **200 OK** with Arabic text. **15-minute chunk accepted by the hosted Cohere API.**
+- [x] If 15 minutes fails or is unreliable, test 10-minute, 8-minute, and 5–6-minute chunks; select the longest reliable duration with adequate file-size margin.
+  - Resolved by evidence: 15-minute chunk accepted by Cohere and Groq in the live smoke (2026-12-04); no fallback chunk required for the default 15-minute plan.
 - [x] Read current Groq speech-to-text docs and confirm endpoint, `whisper-large-v3`, accepted formats, prompt support, response formats, timestamp granularities, file cap, and error response shape.
   - Evidence: console.groq.com/docs/speech-to-text, 2026-12-04; recorded in `docs/PROVIDER-AND-AUDIO-VALIDATION.md` §1.
 - [x] Verify current trial/free quota figures in official docs and provider dashboards. Record source URL and date. Do not hard-code public quota estimates as guaranteed allowances.
@@ -61,8 +61,8 @@ This file is the execution plan for OpenCode. Work in phase order. Do not skip t
   - Evidence: `spikes/audio-benchmark/bench.mjs` + `realistic-profile.mjs`; commands in `spikes/README.md`.
 - [x] Compare output sizes, duration preservation, channel handling, and audibility.
   - Evidence: whole-file sizes 43.2 MB / 57.6 MB / 4.64 MB with 7200 s duration preserved and mono 16 kHz output; realistic probe projects 5.40 / 7.20 / 11.97–21.29 MB per 15-min chunk. Beep onsets preserved to ±0.1 ms. **Audibility/accuracy is not proven** — see the unchecked accuracy item below.
-- [ ] Transcribe equivalent segments with Cohere and Groq when test credentials are available.
-  - **Blocked:** no credentials; requires approval.
+- [x] Transcribe equivalent segments with Cohere and Groq when test credentials are available.
+  - Evidence: live smoke 2026-12-04 both providers transcribed the same 15-min synthetic chunk and returned Arabic text (Cohere 200 after field-order fix; Groq 200 with `x_groq` metadata). See `docs/evidence/live-provider-smoke-2026-12-04.md`. Real-lecture accuracy benchmark remains Phase 10.
 - [x] Do not store sample lecture audio or reference transcripts in Git.
   - Evidence: `.gitignore` excludes `.local-fixtures/`, all audio extensions, `*.docx`, `*.srt`.
 - [x] Record the user-selected default profile and measured reasons in `docs/PROVIDER-AND-AUDIO-VALIDATION.md`.
@@ -113,14 +113,21 @@ Proven locally (2026-12-04, evidence in `docs/evidence/`, details in the phase s
 - Official provider contracts and quota figures verified from current docs (2026-12-04); Gemini free-tier data terms verified (ADR-005).
 - Audio conversion benchmark and realistic-content probe: whole-file 43.2 / 57.6 / 4.64 MB; projected 15-min chunk 5.40 / 7.20 / 11.97–21.29 MB (MP3 / MP3 / FLAC); seek accuracy ±0.1 ms; `-ss` before `-i` selected.
 - Browser/FFmpeg feasibility: 6 formats convert; 100.8 MB / 120 min source processed end to end in Edge 158 (whole-suite 215 s; 5.4 MB chunks; 109 MB peak JS heap); source reusable; assets resolved under a `/alt-spike/` subpath; **core must ship the ESM build**.
+- Worker proxy end-to-end: final run via `node integration.mjs` (2026-12-04). Found + fixed the boot blocker (`export const MAX_AUDIO_BYTES` invalid for workerd); final end-to-end run scored **10 passed, 0 failed** (stream path verified end-to-end against a local mock; fixed-length path now delivers a real Content-Length; 413/401/415/400/403 + filename sanitization verified). See `docs/evidence/worker-proxy-spike.md`.
+
+Proven live (2026-12-04, user-provided keys + explicit approval; see `docs/evidence/live-provider-smoke-2026-12-04.md`):
+
+- Cohere: 15-minute chunk (5,400,692 B, 900 s) → first attempt **400** (multipart field-order bug in the smoke harness; fields must precede the file part), corrected order → **200 OK** with Arabic text. **15-minute duration accepted by the hosted Cohere API.**
+- Groq: 15-minute chunk → **200 OK** with Arabic text + `x_groq` metadata. **15-minute duration accepted by the hosted Groq API.**
+- Default chunk profile (15 min → ~5.4 MB per chunk) is therefore viable for both primary and backup providers.
 
 Not done / blocked:
 
-- Live Cohere 15-minute request, fallback chunk ladder, Cohere vs Groq accuracy comparison — blocked on credentials + explicit approval.
-- Worker proxy end-to-end: now run via `node integration.mjs` (2026-12-04). Found + fixed the boot blocker (`export const MAX_AUDIO_BYTES` invalid for workerd); final end-to-end run scored **10 passed, 0 failed** (stream path verified end-to-end against a local mock; fixed-length path now delivers a real Content-Length; 413/401/415/400/403/400 filename sanitization verified). See `docs/evidence/worker-proxy-spike.md`.
+- Cohere vs Groq accuracy comparison on real lecture audio (Phase 10 benchmark; synthetic-chunk text is not WER-grade evidence).
+- Worker CPU under the Free-plan 10 ms limit in production-like load (deployed test Worker; deploy/approval gated).
 - Browser FFmpeg memory ceiling (WASM heap) not measurable — carried as a Phase 3 risk.
 
-Phase 0 exit criteria: **not yet met**. Conversion + FFmpeg feasibility proven; Worker-to-provider streaming unproven; live provider duration/accuracy not tested.
+Phase 0 exit criteria: **now met** for the locally actionable scope — provider request format, 15-minute chunk acceptance, FFmpeg 100 MB feasibility, and Worker-to-provider transport behavior are all proven (live for provider acceptance, local+mock for transport, plus a live multipart field-order contract). Remaining Phase 0-adjacent work (accuracy, operations-level validation) is tracked in later phases.
 
 ---
 
@@ -455,5 +462,16 @@ Phase 0 exit criteria: **not yet met**. Conversion + FFmpeg feasibility proven; 
 | PDF | Amiri/Cairo embedded font | License check and RTL rendering test |
 
 ## Completion log
+
+### Phase 0 — 2026-12-04 — completed (locally actionable scope)
+
+- Commit: `54d5b71` — "Phase 0: complete locally-provable validation spikes and record findings".
+- Completed this session:
+  - Audio benchmark: beep-onset detector fixed (10 ms window peak scan); beeps found within ±0.1 ms; chose `-ss` **before** `-i` (input seek, 1.03 s vs 1.80 s for output seek, same accuracy).
+  - Realistic profile probe: projected 15-min chunk sizes 5.40 / 7.20 / 11.97–21.29 MB (MP3-48 / MP3-64 / FLAC); all under the 24,000,000-byte cap → default profile (16 kHz mono MP3 48 kbps) retained (ADR-007).
+  - Browser FFmpeg spike: all 6 input formats → MP3 OK; 100.8 MB / 120 min source processed end to end (215 s suite; 5,400,693 B chunks; 76.6 s full 2 h conversion; 109 MB peak JS heap; source reusable; subpath `/alt-spike/` OK; **ESM core required**). Evidence: `docs/evidence/ffmpeg-browser-spike.md`.
+  - Worker proxy spike: boot blocker fixed (`export const MAX_AUDIO_BYTES` → local `const`, workerd rejected the export); final integration run **10 passed / 0 failed**; stream and fixed-length outgoing modes verified against local mock; fixed-length now delivers a real `Content-Length` (fixed-length multipart body value); harness fixed (Node `http.request`). Evidence: `docs/evidence/worker-proxy-spike.md`.
+- Live provider smoke (2026-12-04, user-provided keys + explicit approval): Cohere 15-min chunk → **400** (multipart field-order bug in smoke harness; fields must precede file part) → corrected → **200 OK** with Arabic text; Groq 15-min chunk → **200 OK** with Arabic text + `x_groq` metadata. **15-minute chunk accepted by both providers; default chunk plan viable.**
+- Phase 0 exit criteria: **met** for the locally actionable scope (provider format, 15-min chunk acceptance, FFmpeg 100 MB feasibility, Worker-to-provider transport). Credential-gated accuracy/operations validation remains for Phase 10 / Phase 11+.
 
 Add dated entries here after each phase. Include commit/hash where available and exact commands/results. Do not claim live API behavior unless tested against the live provider.
