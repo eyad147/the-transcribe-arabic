@@ -1,0 +1,22 @@
+{
+  "name": "@alt/ffmpeg-browser-spike",
+  "private": true,
+  "version": "0.0.0",
+  "type": "module",
+  "description": "Phase 0: prove single-thread FFmpeg.wasm can convert and chunk a ~100 MB / 120 min recording under a GitHub Pages-style base path, without SharedArrayBuffer.",
+  "scripts": {
+    "prepare:core": "node copy-core.mjs",
+    "dev": "npm run prepare:core && vite",
+    "build": "npm run prepare:core && tsc --noEmit && vite build",
+    "preview": "vite preview --port 4173 --strictPort"
+  },
+  "dependencies": {
+    "@ffmpeg/ffmpeg": "0.12.15",
+    "@ffmpeg/util": "0.12.2"
+  },
+  "devDependencies": {
+    "@ffmpeg/core": "0.12.10",
+    "typescript": "7.0.2",
+    "vite": "8.4.1"
+  }
+}

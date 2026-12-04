@@ -1,0 +1,12 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "alt-worker-proxy-spike",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-12-01",
+  "vars": {
+    "DEV_SESSION_TOKEN": "spike-dev-token",
+    "ALLOWED_ORIGINS": "http://localhost:4173,http://127.0.0.1:4173",
+    "ALLOW_DEV_UPSTREAM": "1",
+    "UPSTREAM_BASE": "http://127.0.0.1:4175"
+  }
+}

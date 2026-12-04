@@ -1,0 +1,14 @@
+{
+  "name": "@alt/audio-benchmark-spike",
+  "private": true,
+  "version": "0.0.0",
+  "type": "module",
+  "description": "Phase 0 spike: convert synthetic lecture-like audio into candidate upload profiles and measure sizes, durations and seek accuracy. Uses the system ffmpeg binary; no npm dependencies.",
+  "scripts": {
+    "fixtures": "node make-fixtures.mjs",
+    "bench": "node bench.mjs",
+    "bench:chunks": "node bench.mjs --chunks-only",
+    "realistic": "node realistic-profile.mjs",
+    "test": "node --test chunk-plan.test.mjs"
+  }
+}

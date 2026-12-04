@@ -1,0 +1,67 @@
+{
+  "generatedAt": "2026-12-04T08:42:31.775Z",
+  "note": "Synthetic speech (flite, English) and pink noise. Not real lecture audio and not an ASR accuracy test.",
+  "durationSec": 600,
+  "rows": [
+    {
+      "source": "flite-speech",
+      "profile": "mp3-48k-mono-16k",
+      "bytes": 3600764,
+      "durationSec": 600,
+      "bytesPerMinute": 360076,
+      "projected15MinBytes": 5401146,
+      "under24MBFor15Min": true,
+      "elapsedMs": 1678
+    },
+    {
+      "source": "flite-speech",
+      "profile": "mp3-64k-mono-16k",
+      "bytes": 4801004,
+      "durationSec": 600,
+      "bytesPerMinute": 480100,
+      "projected15MinBytes": 7201506,
+      "under24MBFor15Min": true,
+      "elapsedMs": 1686
+    },
+    {
+      "source": "flite-speech",
+      "profile": "flac-mono-16k",
+      "bytes": 7977320,
+      "durationSec": 600,
+      "bytesPerMinute": 797732,
+      "projected15MinBytes": 11965980,
+      "under24MBFor15Min": true,
+      "elapsedMs": 308
+    },
+    {
+      "source": "pink-noise",
+      "profile": "mp3-48k-mono-16k",
+      "bytes": 3600764,
+      "durationSec": 600,
+      "bytesPerMinute": 360076,
+      "projected15MinBytes": 5401146,
+      "under24MBFor15Min": true,
+      "elapsedMs": 1675
+    },
+    {
+      "source": "pink-noise",
+      "profile": "mp3-64k-mono-16k",
+      "bytes": 4801004,
+      "durationSec": 600,
+      "bytesPerMinute": 480100,
+      "projected15MinBytes": 7201506,
+      "under24MBFor15Min": true,
+      "elapsedMs": 1643
+    },
+    {
+      "source": "pink-noise",
+      "profile": "flac-mono-16k",
+      "bytes": 14190803,
+      "durationSec": 600,
+      "bytesPerMinute": 1419080,
+      "projected15MinBytes": 21286205,
+      "under24MBFor15Min": true,
+      "elapsedMs": 570
+    }
+  ]
+}

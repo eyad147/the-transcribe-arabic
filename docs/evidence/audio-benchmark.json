@@ -1,0 +1,225 @@
+{
+  "generatedAt": "2026-12-04T08:40:33.686Z",
+  "tool": {
+    "ffmpegVersion": "ffmpeg version 9.0.2-full_build-www.gyan.dev Copyright (c) 2000-2026 the FFmpeg developers",
+    "node": "v24.18.0",
+    "platform": "win32 x64"
+  },
+  "note": "Synthetic fixtures only. No provider calls. Sizes are bytes (decimal MB).",
+  "sources": {
+    "long": {
+      "durationSec": 7200,
+      "sizeBytes": 100800774,
+      "formatName": "mp3",
+      "audio": {
+        "codec": "mp3",
+        "channels": 2,
+        "channelLayout": "stereo",
+        "sampleRate": 44100,
+        "durationSec": 7200
+      },
+      "videoStreams": 0,
+      "audioStreams": 1
+    },
+    "short": {
+      "durationSec": 30,
+      "sizeBytes": 481114,
+      "formatName": "mp3",
+      "audio": {
+        "codec": "mp3",
+        "channels": 2,
+        "channelLayout": "stereo",
+        "sampleRate": 44100,
+        "durationSec": 30
+      },
+      "videoStreams": 0,
+      "audioStreams": 1
+    }
+  },
+  "wholeFileProfiles": [
+    {
+      "profile": "mp3-48k-mono-16k",
+      "mime": "audio/mpeg",
+      "path": "D:\\coding\\The Transcribe Arabic\\.local-fixtures\\bench-out\\long-mp3-48k-mono-16k.mp3",
+      "sizeBytes": 43200692,
+      "sizeMB": 43.2,
+      "durationSec": 7200,
+      "channels": 1,
+      "sampleRate": 16000,
+      "elapsedMs": 7428,
+      "realtimeFactor": 969.3,
+      "bytesPerMinute": 360006
+    },
+    {
+      "profile": "mp3-64k-mono-16k",
+      "mime": "audio/mpeg",
+      "path": "D:\\coding\\The Transcribe Arabic\\.local-fixtures\\bench-out\\long-mp3-64k-mono-16k.mp3",
+      "sizeBytes": 57600908,
+      "sizeMB": 57.6,
+      "durationSec": 7200,
+      "channels": 1,
+      "sampleRate": 16000,
+      "elapsedMs": 8024,
+      "realtimeFactor": 897.3,
+      "bytesPerMinute": 480008
+    },
+    {
+      "profile": "flac-mono-16k",
+      "mime": "audio/flac",
+      "path": "D:\\coding\\The Transcribe Arabic\\.local-fixtures\\bench-out\\long-flac-mono-16k.flac",
+      "sizeBytes": 4638045,
+      "sizeMB": 4.64,
+      "durationSec": 7200,
+      "channels": 1,
+      "sampleRate": 16000,
+      "elapsedMs": 6305,
+      "realtimeFactor": 1142,
+      "bytesPerMinute": 38650
+    }
+  ],
+  "chunking": {
+    "profile": "mp3-48k-mono-16k",
+    "chunkSec": 900,
+    "overlapSec": 8,
+    "chunkCount": 9,
+    "maxChunkBytes": 5400692,
+    "maxChunkMB": 5.401,
+    "allUnder24MB": true,
+    "maxAbsBeepErrorMs": 0.1,
+    "chunks": [
+      {
+        "index": 0,
+        "startSec": 0,
+        "plannedDurationSec": 900,
+        "actualDurationSec": 900,
+        "sizeBytes": 5400692,
+        "sizeMB": 5.401,
+        "under24MB": true,
+        "elapsedMs": 927,
+        "expectedBeepSec": 61.234,
+        "measuredBeepSec": 61.234,
+        "beepErrorMs": 0.1
+      },
+      {
+        "index": 1,
+        "startSec": 892,
+        "plannedDurationSec": 900,
+        "actualDurationSec": 900,
+        "sizeBytes": 5400692,
+        "sizeMB": 5.401,
+        "under24MB": true,
+        "elapsedMs": 993,
+        "expectedBeepSec": 9.234,
+        "measuredBeepSec": 9.234,
+        "beepErrorMs": -0.1
+      },
+      {
+        "index": 2,
+        "startSec": 1784,
+        "plannedDurationSec": 900,
+        "actualDurationSec": 900,
+        "sizeBytes": 5400692,
+        "sizeMB": 5.401,
+        "under24MB": true,
+        "elapsedMs": 1061,
+        "expectedBeepSec": null,
+        "measuredBeepSec": null,
+        "beepErrorMs": null
+      },
+      {
+        "index": 3,
+        "startSec": 2676,
+        "plannedDurationSec": 900,
+        "actualDurationSec": 900,
+        "sizeBytes": 5400692,
+        "sizeMB": 5.401,
+        "under24MB": true,
+        "elapsedMs": 1120,
+        "expectedBeepSec": null,
+        "measuredBeepSec": null,
+        "beepErrorMs": null
+      },
+      {
+        "index": 4,
+        "startSec": 3568,
+        "plannedDurationSec": 900,
+        "actualDurationSec": 900,
+        "sizeBytes": 5400692,
+        "sizeMB": 5.401,
+        "under24MB": true,
+        "elapsedMs": 1112,
+        "expectedBeepSec": null,
+        "measuredBeepSec": null,
+        "beepErrorMs": null
+      },
+      {
+        "index": 5,
+        "startSec": 4460,
+        "plannedDurationSec": 900,
+        "actualDurationSec": 900,
+        "sizeBytes": 5400692,
+        "sizeMB": 5.401,
+        "under24MB": true,
+        "elapsedMs": 1218,
+        "expectedBeepSec": null,
+        "measuredBeepSec": null,
+        "beepErrorMs": null
+      },
+      {
+        "index": 6,
+        "startSec": 5352,
+        "plannedDurationSec": 900,
+        "actualDurationSec": 900,
+        "sizeBytes": 5400692,
+        "sizeMB": 5.401,
+        "under24MB": true,
+        "elapsedMs": 1263,
+        "expectedBeepSec": null,
+        "measuredBeepSec": null,
+        "beepErrorMs": null
+      },
+      {
+        "index": 7,
+        "startSec": 6244,
+        "plannedDurationSec": 900,
+        "actualDurationSec": 900,
+        "sizeBytes": 5400692,
+        "sizeMB": 5.401,
+        "under24MB": true,
+        "elapsedMs": 1343,
+        "expectedBeepSec": null,
+        "measuredBeepSec": null,
+        "beepErrorMs": null
+      },
+      {
+        "index": 8,
+        "startSec": 7136,
+        "plannedDurationSec": 64,
+        "actualDurationSec": 64,
+        "sizeBytes": 384740,
+        "sizeMB": 0.385,
+        "under24MB": true,
+        "elapsedMs": 437,
+        "expectedBeepSec": 63,
+        "measuredBeepSec": 63,
+        "beepErrorMs": 0.1
+      }
+    ]
+  },
+  "seekComparison": {
+    "input": {
+      "elapsedMs": 1034,
+      "actualDurationSec": 900,
+      "sizeBytes": 5400692,
+      "expectedBeepSec": 9.234,
+      "measuredBeepSec": 9.234
+    },
+    "output": {
+      "elapsedMs": 1797,
+      "actualDurationSec": 900,
+      "sizeBytes": 5400692,
+      "expectedBeepSec": 9.234,
+      "measuredBeepSec": 9.234
+    }
+  }
+}

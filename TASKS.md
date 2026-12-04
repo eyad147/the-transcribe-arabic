@@ -1,0 +1,459 @@
+# Arabic Lecture Transcriber — Implementation Tasks
+
+This file is the execution plan for OpenCode. Work in phase order. Do not skip the validation spikes in Phase 0. Update the checkbox only after implementation and verification. Record test commands and evidence in the Notes / Evidence column or a short completion note under the phase.
+
+## Product target
+
+- Personal, single-user Arabic lecture transcription web app.
+- GitHub Pages frontend + Cloudflare Worker backend.
+- Browser-side, single-thread FFmpeg.wasm audio processing.
+- Cohere Transcribe Arabic primary; Groq Whisper Large v3 backup and timestamp mode.
+- Optional text-only clean-up provider (Gemini only after current model/quota verification).
+- Typical source: up to 120 minutes / approximately 100 MB.
+- Target 1 lecture/day, but free API allowances are best-effort and may change.
+- Local-first persistence in IndexedDB. No server-side audio archive.
+
+## Global rules
+
+- Read `AGENTS.md` before every new work session.
+- Keep this file current. Never mark a task complete because code exists; run its verification.
+- Work in small, reviewable changes. At the end of every phase, summarize files changed, tests run, results, risks, and next tasks.
+- Do not deploy or consume live API quota without the user's configured credentials and explicit approval.
+- Use mocks for normal tests. Live provider tests must be opt-in.
+- Never commit recordings, transcripts, ground-truth files, `.env`, `.dev.vars`, API keys, or session tokens.
+
+---
+
+## Phase 0 — Repository discovery and technical proof-of-concept
+
+**Goal:** Confirm that the chosen architecture can handle the required file sizes and provider request formats before building the complete UI.
+
+### 0.1 Repository and environment
+- [x] Inspect the existing repository before changing or deleting files.
+  - Evidence: `Get-ChildItem -Force` showed only `AGENTS.md` and `TASKS.md`; nothing was deleted or overwritten.
+- [x] Record current git status, branch, package manager, runtime versions, and existing project structure.
+  - Evidence: repo was not under git; `git init` on `main`; Node v24.18.0, npm 11.16.0; ffmpeg/ffprobe on PATH (see ADR-001/ADR-002).
+- [x] Preserve useful existing code; do not overwrite a functioning project without explaining why.
+  - Evidence: there was no code to preserve; both instruction files left untouched.
+- [x] Create a short `docs/ARCHITECTURE.md` with the selected architecture and known unknowns.
+  - Evidence: `docs/ARCHITECTURE.md` sections 1–7, including the verified platform limits table.
+- [x] Create a `docs/DECISIONS.md` decision log for any material deviation from this plan.
+  - Evidence: ADR-001 … ADR-008.
+
+### 0.2 Verify official provider contracts
+- [x] Read current Cohere Arabic transcription docs and API reference.
+  - Evidence: docs.cohere.com/v2/docs/transcribe-arabic and .../audio-transcription-quickstart, accessed 2026-12-04.
+- [x] Confirm the fixed endpoint, model ID `cohere-transcribe-arabic-07-2026`, required multipart fields, language parameter (`ar`), supported audio formats, response schema, and 25 MB file cap.
+  - Evidence: `docs/PROVIDER-AND-AUDIO-VALIDATION.md` §1; response is `{ "text": "..." }` with no timestamps or diarization.
+- [ ] Verify whether the hosted Cohere API accepts a real 15-minute MP3. The documented 25 MB file limit is not proof of a 15-minute duration limit.
+  - **Blocked:** needs `COHERE_API_KEY` and explicit approval for a live call (AGENTS.md forbids spending quota unapproved).
+- [ ] If 15 minutes fails or is unreliable, test 10-minute, 8-minute, and 5–6-minute chunks; select the longest reliable duration with adequate file-size margin.
+  - **Blocked** on the same credentials.
+- [x] Read current Groq speech-to-text docs and confirm endpoint, `whisper-large-v3`, accepted formats, prompt support, response formats, timestamp granularities, file cap, and error response shape.
+  - Evidence: console.groq.com/docs/speech-to-text, 2026-12-04; recorded in `docs/PROVIDER-AND-AUDIO-VALIDATION.md` §1.
+- [x] Verify current trial/free quota figures in official docs and provider dashboards. Record source URL and date. Do not hard-code public quota estimates as guaranteed allowances.
+  - Evidence: ADR-004 (Cohere trial 1,000 calls/month + 5 audio req/min; Groq free 20 RPM / 2,000 RPD / 7,200 ASH / 28,800 ASD), source URLs and date recorded.
+- [x] Verify current Gemini text-generation free-tier availability, model ID, context limits, retention/data terms, and quota before enabling cleanup.
+  - Evidence: `docs/evidence/gemini-cleanup-verification.md`; free text models `gemini-4-hydrogen`, `gemini-3.8-flash`, `gemini-3.6-flash`, `gemini-3.5-flash-lite`; per-model RPM/TPM/RPD are **not published** and must be read from AI Studio; free-tier data is used for product improvement and human review. Hence ADR-005 (clean-up off by default + warning).
+
+### 0.3 Audio-quality benchmark spike
+- [x] Create a local-only benchmark harness that converts the same supplied test recording into 48 kbps MP3, 64 kbps MP3, and FLAC.
+  - Evidence: `spikes/audio-benchmark/bench.mjs` + `realistic-profile.mjs`; commands in `spikes/README.md`.
+- [x] Compare output sizes, duration preservation, channel handling, and audibility.
+  - Evidence: whole-file sizes 43.2 MB / 57.6 MB / 4.64 MB with 7200 s duration preserved and mono 16 kHz output; realistic probe projects 5.40 / 7.20 / 11.97–21.29 MB per 15-min chunk. Beep onsets preserved to ±0.1 ms. **Audibility/accuracy is not proven** — see the unchecked accuracy item below.
+- [ ] Transcribe equivalent segments with Cohere and Groq when test credentials are available.
+  - **Blocked:** no credentials; requires approval.
+- [x] Do not store sample lecture audio or reference transcripts in Git.
+  - Evidence: `.gitignore` excludes `.local-fixtures/`, all audio extensions, `*.docx`, `*.srt`.
+- [x] Record the user-selected default profile and measured reasons in `docs/PROVIDER-AND-AUDIO-VALIDATION.md`.
+  - Evidence: ADR-007 proposes 16 kHz mono MP3 48 kbps on size/format grounds only. **Still needs user sign-off and the Phase 10 accuracy comparison before it is final.**
+
+### 0.4 Browser/FFmpeg feasibility spike
+- [x] Build a minimal Vite page that loads the single-thread FFmpeg.wasm core.
+  - Evidence: `spikes/ffmpeg-browser/`, single-thread `@ffmpeg/core` 0.12.10, `crossOriginIsolated === false`.
+- [x] Test `writeFile`, input seeking, `-ss`, `-t`, mono conversion, 16 kHz resampling, MP3 output, and cleanup with a small local file.
+  - Evidence: all 6 formats (mp3/m4a/wav/flac/ogg/mp4) converted and read back; see `docs/evidence/ffmpeg-browser-spike.md` Finding 3.
+- [x] Test a representative file approaching 100 MB in supported desktop browsers.
+  - Evidence: 100,800,774-byte / 7200 s fixture processed end to end in Edge 158 (Chromium). **Only one browser tested**; Firefox and Safari remain unproven.
+- [x] Measure peak browser memory, processing time, output size, and failure behavior.
+  - Evidence: 215 s for the whole large suite; chunks 5,400,693 B; full conversion 76.6 s / 43,200,693 B; peak JS heap 109 MB. **Caveat:** `performance.memory` excludes the WASM linear memory, so the real peak is higher and no memory ceiling is proven.
+- [x] Verify the original file remains available for all chunk operations; do not delete it after the first chunk.
+  - Evidence: `source-still-available` = true; re-extracted chunk 0 is byte-identical (FNV-1a match) after chunking plus a full conversion.
+- [x] Confirm FFmpeg worker/core assets resolve under a GitHub Pages repository subpath, not just at `/`.
+  - Evidence: served at `/alt-spike/`; core loaded from `/alt-spike/ffmpeg-core/ffmpeg-core.{js,wasm}` with no request outside the subpath. Required fix: ship `@ffmpeg/core/dist/esm`, not `dist/umd` (module worker + `importScripts` incompatible; UMD gave `failed to import ffmpeg-core.js`).
+- [x] If the target source size cannot be processed safely, stop and document options before proceeding with a different media pipeline.
+  - Not triggered: the 100.8 MB source processed successfully, so no fallback pipeline was needed. The unmeasured WASM heap is carried into Phase 3 as a risk, not a blocker.
+
+### 0.5 Streaming proxy feasibility spike
+- [x] Build a minimal Worker prototype that accepts a raw audio body and validates its headers.
+  - Evidence: `spikes/worker-proxy/src/index.ts` (auth, CORS, MIME, Content-Length, headers) + unit/integration runs.
+- [ ] Build a streaming multipart envelope containing fixed `model`, `language`, and `file` fields without calling `request.formData()` or `request.arrayBuffer()`.
+  - Status: code present and integration-verified for the stream path (F2 above).
+- [ ] Count actual incoming bytes in the stream and abort after `24_000_000` bytes.
+  - Status: code present; integration scenario 5 (413 at 24,500,000 B) verified the behaviour.
+- [ ] Verify boundary bytes and the matching multipart `Content-Type` boundary.
+  - Status: integration scenario 2 verified against mock (boundary, closing delimiter, fields, bytes).
+- [ ] Test outbound streaming to Cohere and Groq using a tiny real audio fixture if credentials are configured.
+  - Blocked: no credentials; requires approval.
+- [ ] Verify whether each provider accepts an unknown-length/chunked multipart request from Cloudflare Workers.
+  - Status: transport verified locally against mock; provider acceptance still open (needs live credentials).
+- [ ] If a provider rejects streaming without Content-Length, capture the exact failure and test a bounded in-memory fallback (maximum 24 MB) before deciding.
+  - Status: not reached (needs provider behaviour).
+- [ ] Verify Worker CPU use remains under the current Free-plan limit in realistic tests; avoid logging or hashing the full audio body.
+  - Status: not reached (needs deployed Worker + real load).
+- [ ] Record the final proxy strategy in `docs/PROVIDER-AND-AUDIO-VALIDATION.md`.
+  - Status: ADR-008 recorded: stream default, fixed per provider pending live test.
+
+**Phase 0 exit criteria:** Cohere input format, supported chunk duration, FFmpeg 100 MB feasibility, and Worker-to-provider streaming behavior are proven or have a documented fallback. Do not proceed on assumptions alone.
+
+### Phase 0 status (2026-12-04)
+
+Proven locally (2026-12-04, evidence in `docs/evidence/`, details in the phase sections above):
+
+- Official provider contracts and quota figures verified from current docs (2026-12-04); Gemini free-tier data terms verified (ADR-005).
+- Audio conversion benchmark and realistic-content probe: whole-file 43.2 / 57.6 / 4.64 MB; projected 15-min chunk 5.40 / 7.20 / 11.97–21.29 MB (MP3 / MP3 / FLAC); seek accuracy ±0.1 ms; `-ss` before `-i` selected.
+- Browser/FFmpeg feasibility: 6 formats convert; 100.8 MB / 120 min source processed end to end in Edge 158 (whole-suite 215 s; 5.4 MB chunks; 109 MB peak JS heap); source reusable; assets resolved under a `/alt-spike/` subpath; **core must ship the ESM build**.
+
+Not done / blocked:
+
+- Live Cohere 15-minute request, fallback chunk ladder, Cohere vs Groq accuracy comparison — blocked on credentials + explicit approval.
+- Worker proxy end-to-end: now run via `node integration.mjs` (2026-12-04). Found + fixed the boot blocker (`export const MAX_AUDIO_BYTES` invalid for workerd); final end-to-end run scored **10 passed, 0 failed** (stream path verified end-to-end against a local mock; fixed-length path now delivers a real Content-Length; 413/401/415/400/403/400 filename sanitization verified). See `docs/evidence/worker-proxy-spike.md`.
+- Browser FFmpeg memory ceiling (WASM heap) not measurable — carried as a Phase 3 risk.
+
+Phase 0 exit criteria: **not yet met**. Conversion + FFmpeg feasibility proven; Worker-to-provider streaming unproven; live provider duration/accuracy not tested.
+
+---
+
+## Phase 1 — Monorepo foundation and developer experience
+
+**Goal:** Establish a buildable, testable project with clear frontend/Worker boundaries.
+
+- [ ] Create root npm workspace configuration (unless an existing package manager is already established).
+- [ ] Create `frontend/` React + TypeScript + Vite app.
+- [ ] Create `worker/` TypeScript Cloudflare Worker project with Wrangler.
+- [ ] Create `shared/` types/schemas package if shared request types are beneficial.
+- [ ] Configure TypeScript strict mode.
+- [ ] Configure linting and formatting.
+- [ ] Add root scripts: `dev`, `build`, `typecheck`, `lint`, `test`, `test:e2e`, `worker:dev`, and explicit `worker:deploy`.
+- [ ] Add `.gitignore` for `.env*` (except safe examples), `.dev.vars`, `node_modules`, build output, audio files, transcript exports, local DBs, and benchmark data.
+- [ ] Add `.env.example` and `.dev.vars.example` containing placeholders only.
+- [ ] Add a basic README with prerequisites and local development instructions.
+- [ ] Add `docs/` directory and architecture/decision files.
+- [ ] Add a CI workflow for typecheck, lint, tests, and frontend build.
+
+**Acceptance:** Fresh clone can install dependencies and run all root verification scripts without any real provider secrets.
+
+---
+
+## Phase 2 — Frontend shell and application UX
+
+**Goal:** Build the usable single-user interface before connecting live providers.
+
+- [ ] Create app layout with Dashboard, New Transcription, Transcript Editor, History, and Settings views.
+- [ ] Implement Arabic/English mixed-content layout with accessible RTL support.
+- [ ] Use `dir="auto"` for mixed-direction text blocks where appropriate; allow explicit RTL/LTR overrides.
+- [ ] Add audio drag-and-drop and file picker.
+- [ ] Display selected file name, type, size, duration, channel count, sample rate (when discoverable), and validation messages.
+- [ ] Validate supported file types and maximum 120-minute duration in the UI.
+- [ ] Add provider selector: Cohere, Groq, and compare mode (compare mode is disabled until provider tests pass).
+- [ ] Add settings for chunk length, overlap, audio profile, and language/dialect metadata.
+- [ ] Add job status/progress UI with queued, processing, completed, failed, paused, and needs-review states.
+- [ ] Add clear user messaging that audio chunks are sent to selected cloud providers; no transcript/audio is stored by the app backend.
+- [ ] Build responsive layout and keyboard-accessible controls.
+
+**Acceptance:** User can select a local file, see metadata and validation, and navigate the app without any provider request.
+
+---
+
+## Phase 3 — Browser audio engine and chunk planner
+
+**Goal:** Produce valid, appropriately sized chunks locally and sequentially.
+
+### FFmpeg integration
+- [ ] Integrate single-thread `@ffmpeg/ffmpeg`, `@ffmpeg/core`, and supported utilities.
+- [ ] Keep FFmpeg execution in a Web Worker where supported by the library.
+- [ ] Verify Vite base-path asset loading for GitHub Pages.
+- [ ] Add FFmpeg load state, progress callback, logs, timeout, cancellation, and fatal error handling.
+- [ ] Avoid multi-thread core and SharedArrayBuffer requirements.
+
+### Metadata and conversion
+- [ ] Inspect source metadata before conversion.
+- [ ] Detect audio streams and present track choice for multi-track video where feasible.
+- [ ] Inspect channel layout; default to mono, but select a stronger channel rather than averaging independent channels when appropriate.
+- [ ] Convert the chosen audio stream to 16 kHz mono MP3 at configurable 48 kbps initially.
+- [ ] Implement optional 64 kbps MP3 and FLAC profiles for benchmark mode.
+- [ ] Validate output duration, MIME/extension, and bytes before upload.
+- [ ] Reject or re-split any chunk larger than `24_000_000` bytes.
+
+### Chunk planner
+- [ ] Implement configurable chunk duration (initial target 15 minutes) and overlap (initial target 8 seconds).
+- [ ] Correctly calculate starts/ends so the overlap is included without gaps.
+- [ ] Test first chunk, middle chunks, last short chunk, exact-duration input, and duration not divisible by chunk length.
+- [ ] Use `-ss` and `-t` with tested seek semantics; record the command strategy.
+- [ ] Add optional silence-aware boundary snapping only after fixed chunking is stable.
+- [ ] Keep the original input alive until all chunks are processed.
+- [ ] Delete temporary output files after reading/saving each chunk and release references.
+
+**Acceptance:** A real test file is converted into correctly ordered MP3 chunks, each under the conservative size cap, with expected duration and overlap. A ~100 MB test is measured and documented.
+
+---
+
+## Phase 4 — Cloudflare Worker security and raw-audio streaming proxy
+
+**Goal:** Securely forward chunk bytes without placing provider keys in the browser or buffering audio unnecessarily.
+
+### Authentication
+- [ ] Define Worker environment bindings and required secrets: `APP_PASSWORD`, `SESSION_SIGNING_SECRET`, `COHERE_API_KEY`, `GROQ_API_KEY`; optional `GEMINI_API_KEY`.
+- [ ] Implement `POST /api/auth/session` with password validation over HTTPS.
+- [ ] Issue short-lived HMAC-SHA256 signed tokens using Web Crypto.
+- [ ] Validate token structure, signature, expiry, and allowed algorithm/version.
+- [ ] Do not persist the password; store session token in memory/sessionStorage by default.
+- [ ] Add login rate limiting using a currently supported Cloudflare mechanism; document plan/domain constraints and limitations.
+
+### CORS and routing
+- [ ] Implement exact allowlist for production Pages origin and localhost dev origin(s).
+- [ ] Handle OPTIONS preflight correctly.
+- [ ] Reject unrecognized routes and methods.
+- [ ] Do not treat CORS as authentication.
+
+### Raw audio request validation
+- [ ] Accept raw audio body for `/api/transcribe/cohere` and `/api/transcribe/groq`.
+- [ ] Require authenticated session.
+- [ ] Allow only supported MIME types (MP3, OGG, FLAC, WAV; add others only when tested).
+- [ ] Validate `Content-Length` when present, but never trust it as the only size check.
+- [ ] Count actual stream bytes and reject above `24_000_000` bytes.
+- [ ] Sanitize filename and validate job/chunk/idempotency headers.
+- [ ] Do not accept browser-supplied model IDs, language overrides that violate the app config, or upstream URLs.
+
+### Multipart stream envelope
+- [ ] Implement a streaming multipart body builder with generated boundary.
+- [ ] Add fixed provider model/language fields server-side.
+- [ ] Add the streamed audio as the file field with a safe filename and matching MIME type.
+- [ ] Ensure the header boundary exactly matches the body delimiters.
+- [ ] Do not call `request.formData()` or `request.arrayBuffer()` on the audio request.
+- [ ] Do not set an incorrect or guessed Content-Length.
+- [ ] Test provider acceptance of the outgoing stream without a precomputed Content-Length.
+- [ ] Implement only the evidence-backed bounded fallback if streaming is incompatible.
+
+### Provider routes
+- [ ] Implement `GET /api/health` with a non-sensitive response.
+- [ ] Implement `/api/transcribe/cohere` with fixed Cohere URL/model/language.
+- [ ] Implement `/api/transcribe/groq` with fixed Groq URL/model/language and validated timestamp options.
+- [ ] Normalize provider results into a shared response type.
+- [ ] Map upstream errors to safe stable error codes and preserve retry metadata such as Retry-After where possible.
+- [ ] Never return provider API keys, raw headers, or secret-bearing error messages.
+
+**Acceptance:** Unit tests verify authentication, expiry, tampered token rejection, CORS, methods, MIME validation, header size checks, actual stream-byte caps, generated multipart syntax, fixed upstream mapping, and sanitized errors. Live smoke tests pass when secrets are configured.
+
+---
+
+## Phase 5 — Transcription queue, retry logic, and usage tracking
+
+**Goal:** Run long lectures reliably without unnecessary duplicate calls.
+
+- [ ] Define a typed `TranscriptionJob` and `ChunkJob` state machine.
+- [ ] Process one chunk at a time by default.
+- [ ] Add pause, resume, cancel, and retry-failed-chunk actions.
+- [ ] Save each successful provider response before starting the next chunk.
+- [ ] Add request timeout and cancellation handling.
+- [ ] Implement bounded exponential backoff with jitter for network errors, 429, and selected 5xx responses.
+- [ ] Respect `Retry-After` when present.
+- [ ] Do not automatically retry 400, 401, 403, unsupported format, or oversized requests.
+- [ ] Show unknown-outcome status for network interruption after upload, since provider-side processing may have completed.
+- [ ] Use unique attempt keys and logical chunk IDs; do not claim exactly-once provider execution without provider support.
+- [ ] Track provider, model, request count, audio seconds, successes, failures, retries, and timestamps locally.
+- [ ] Display quota as known/unknown based on verified data; never invent remaining credits.
+- [ ] Add an option to export partial transcription after a failed job.
+
+**Acceptance:** Simulated 429, 500, timeout, invalid credentials, and connection loss produce expected retry/no-retry behavior. Completed chunks are not resubmitted on normal resume.
+
+---
+
+## Phase 6 — IndexedDB persistence and recovery
+
+**Goal:** Make refreshes and browser restarts safe.
+
+- [ ] Design versioned IndexedDB schema for jobs, source metadata, chunk plan, chunk results, transcript versions, and usage.
+- [ ] Use a migration strategy for schema changes.
+- [ ] Persist the job before the first provider call.
+- [ ] Persist every completed chunk immediately.
+- [ ] Persist merge status and manual-review flags.
+- [ ] Persist user edits and clean transcript separately from raw provider output.
+- [ ] Store source-file fingerprint metadata (e.g. size, name, duration, last-modified plus a suitable content fingerprint strategy).
+- [ ] If File/Blob persistence is used, handle browser quota and persistence APIs correctly. Do not assume unlimited local storage.
+- [ ] On recovery, request reselection of source file when needed and verify it matches the stored job.
+- [ ] Restore completed chunks and continue only pending/failed chunks.
+- [ ] Add delete-job-and-all-local-data action.
+- [ ] Add export/import backup for transcript/job metadata if practical.
+
+**Acceptance:** E2E tests refresh the page mid-job, reopen the app, restore state, and prove completed chunks are not retranscribed. Test missing source file and IndexedDB quota failure.
+
+---
+
+## Phase 7 — Arabic-aware transcript merging
+
+**Goal:** Join overlapping chunks without silently deleting real speech.
+
+- [ ] Preserve each raw provider transcript exactly as returned.
+- [ ] Implement comparison-only Unicode normalization.
+- [ ] Remove tashkeel/diacritics and tatweel for comparison.
+- [ ] Normalize Alef variants `أ/إ/آ` to `ا` for comparison.
+- [ ] Optionally normalize `ى` to `ي` for comparison.
+- [ ] Treat `ة/ه` as a fuzzy comparison variant only; do not merge them as exact equivalents.
+- [ ] Tokenize Arabic and mixed Arabic-English text while preserving original source spans.
+- [ ] Compare chunk N suffix to chunk N+1 prefix.
+- [ ] Implement longest confident token overlap with minimum-match and confidence thresholds.
+- [ ] Keep punctuation and original token text from the selected source spans.
+- [ ] On ambiguous overlap, retain text and mark for manual review.
+- [ ] Record merge diagnostics: chunks, spans, matched tokens, score, decision, and reason.
+- [ ] Create tests for exact duplicate, minor spelling variation, `ة/ه`, English technical term, punctuation variation, no overlap, partial overlap, and false-positive similarity.
+
+**Acceptance:** Merging test suite demonstrates that high-confidence duplicates are removed and ambiguous/low-confidence text is preserved for review. Raw chunk output never changes.
+
+---
+
+## Phase 8 — Transcript editor and clean transcript
+
+**Goal:** Provide useful study-ready text without damaging the original wording.
+
+### Verbatim editor
+- [ ] Display per-chunk raw text and merged verbatim text.
+- [ ] Support RTL and mixed-direction Arabic-English paragraphs.
+- [ ] Add search and replace.
+- [ ] Add manual editing with undo/redo or edit history.
+- [ ] Show boundary-review flags and jump to affected chunks.
+- [ ] Keep raw recognizer responses immutable.
+
+### Clean transcript
+- [ ] Define a provider-neutral text clean-up interface.
+- [ ] Verify current Gemini model/API availability, free quota, limits, and data terms before enabling Gemini.
+- [ ] Store Gemini key as Worker secret only.
+- [ ] Split long text into configurable 1,500–2,500-word sections.
+- [ ] Include approximately 100 words of preceding context only as context; do not duplicate it in output.
+- [ ] Prompt for punctuation, paragraph organization, and correction of obvious ASR typos only.
+- [ ] Explicitly prohibit summarization, paraphrasing, invented content, and deletion of repetitions/technical details.
+- [ ] Preserve code-switching and named technical terms.
+- [ ] Provide an optional “show changes” or comparison mode.
+- [ ] Save clean transcript separately; never overwrite verbatim.
+- [ ] Allow clean-up to be skipped entirely.
+
+**Acceptance:** Tests verify long sections are stitched without duplicated context and the verbatim transcript remains byte-for-byte unchanged after clean-up.
+
+---
+
+## Phase 9 — Export system
+
+**Goal:** Export readable Arabic and mixed-language transcripts.
+
+- [ ] Implement TXT export with UTF-8.
+- [ ] Implement DOCX export with proper RTL paragraph/run direction where supported and readable Arabic layout.
+- [ ] Test Arabic, numbers, punctuation, English acronyms, and mixed Arabic-English lines in DOCX.
+- [ ] Implement PDF export with a properly embedded Arabic font (evaluate Amiri or Cairo) and correct shaping/RTL. Do not ship unlicensed fonts; verify font license and attribution requirements.
+- [ ] Implement SRT export only for Groq-only timestamped jobs.
+- [ ] For SRT, preserve timestamp ordering, format valid cue times, and test chunk-offset adjustment across the full recording.
+- [ ] Never fabricate timestamps for Cohere output.
+- [ ] Add export selector for Verbatim vs Clean.
+- [ ] Add filename sanitization and safe browser downloads.
+
+**Acceptance:** TXT and DOCX pass automated tests and manual visual inspection. PDF and SRT are not marked done until manually checked in common viewers/players.
+
+---
+
+## Phase 10 — Accuracy benchmark and provider comparison
+
+**Goal:** Choose defaults from evidence, not marketing claims.
+
+- [ ] Create a benchmark workflow for three local-only 5–10-minute samples: Egyptian Arabic, MSA, and Arabic-English technical code-switching.
+- [ ] Create manually corrected ground-truth transcripts outside Git.
+- [ ] Run Cohere and Groq on identical audio segments with equivalent conversion profiles.
+- [ ] Test 48 kbps MP3, 64 kbps MP3, and FLAC on identical segments.
+- [ ] Calculate normalized Arabic WER with documented normalization rules.
+- [ ] Calculate English/scientific term recall or exact-match accuracy separately.
+- [ ] Preserve a separate score for numbers, units, names, and technical acronyms where practical.
+- [ ] Record model, date, parameters, prompt, audio profile, chunk size, and API version for each result.
+- [ ] Add side-by-side comparison UI for the same source segment.
+- [ ] Select the primary default based on actual results; do not assume Cohere always beats Groq.
+- [ ] Do not commit private recordings or reference transcripts.
+
+**Acceptance:** A reproducible report explains which provider/audio profile performs best for each sample type and acknowledges the sample-size limitation.
+
+---
+
+## Phase 11 — Deployment and GitHub Pages
+
+**Goal:** Publish the frontend and deploy the protected Worker safely.
+
+### GitHub Pages
+- [ ] Set Vite `base` to the repository subpath for production builds.
+- [ ] Configure GitHub Pages to deploy from GitHub Actions.
+- [ ] Ensure asset URLs, FFmpeg core/worker files, route fallback, and downloads work under the subpath.
+- [ ] Do not commit audio, transcript, secret, or local database files.
+- [ ] Add CI workflow for install, lint, typecheck, test, and build.
+- [ ] Confirm Pages repository visibility requirements and explain that GitHub Free Pages generally needs a public repository. Source code may be public; secrets and user data must not be.
+
+### Cloudflare Worker
+- [ ] Configure `wrangler.toml`/`wrangler.jsonc` with a pinned compatibility date and required bindings only.
+- [ ] Document `wrangler login` and local `wrangler dev` setup.
+- [ ] Document how to set `APP_PASSWORD`, `SESSION_SIGNING_SECRET`, `COHERE_API_KEY`, `GROQ_API_KEY`, and optional `GEMINI_API_KEY` using Wrangler secrets.
+- [ ] Configure production CORS origin to the exact GitHub Pages origin.
+- [ ] Configure login brute-force protection using the selected supported rate-limiting approach.
+- [ ] Add Worker deployment command, but do not run deployment without explicit user approval.
+- [ ] Confirm no secrets appear in build output or logs.
+- [ ] Document free-tier constraints and the fact that API free quotas can change.
+
+### Operations
+- [ ] Add a health-check view.
+- [ ] Add troubleshooting for CORS, expired session, 413, 429, provider errors, FFmpeg load failure, and IndexedDB quota failure.
+- [ ] Document key rotation and logout.
+- [ ] Document how to delete all locally stored jobs.
+
+**Acceptance:** Production Pages build works from a clean deploy, Worker secrets are configured only in Cloudflare, and live transcription works from the deployed frontend.
+
+---
+
+## Phase 12 — Full-system validation and release
+
+**Goal:** Demonstrate the complete required workflow.
+
+- [ ] Run all unit tests, integration tests, typecheck, lint, and production build.
+- [ ] Test MP3, M4A, WAV, FLAC, and MP4 input handling.
+- [ ] Test an Egyptian Arabic lecture.
+- [ ] Test MSA lecture.
+- [ ] Test Arabic-English code-switching.
+- [ ] Test a noisy/far-field classroom sample.
+- [ ] Test a 120-minute recording.
+- [ ] Test an approximately 100 MB recording.
+- [ ] Test chunk size over-limit and provider 413 handling.
+- [ ] Test 429, 5xx, network timeout, invalid key, and expired session.
+- [ ] Test page refresh while a request is running.
+- [ ] Test browser close/reopen and recovery.
+- [ ] Test one failed chunk retry without retranscribing completed chunks.
+- [ ] Test Arabic overlap merge and manual-review flags.
+- [ ] Test verbatim/clean separation.
+- [ ] Test TXT/DOCX exports and optional PDF/SRT outputs.
+- [ ] Test on the user's expected Windows desktop browser and a lower-memory browser profile.
+- [ ] Review the repository for accidentally committed secrets or personal data.
+- [ ] Update README, architecture docs, and this task file.
+- [ ] Provide a final completion report listing verified capabilities, remaining limitations, API usage estimate, and exact setup/deployment commands.
+
+**Release acceptance:** No unresolved critical security issue; no secret leakage; end-to-end 120-minute test completed or a clearly documented reproducible limitation remains; recovery and exports verified.
+
+---
+
+## Open questions / decisions to record
+
+| Decision | Current starting point | Evidence required before changing |
+|---|---|---|
+| Chunk length | 15 minutes | Live provider duration test and audio-quality check |
+| Overlap | 8 seconds | Boundary accuracy benchmark |
+| Audio format | 16 kHz mono MP3, 48 kbps | Compare 48 kbps, 64 kbps, and FLAC |
+| Primary ASR | Cohere Arabic | Actual Egyptian/MSA/code-switch WER benchmark |
+| Backup ASR | Groq `whisper-large-v3` | Actual accuracy and timestamp tests |
+| Clean-up provider | Optional Gemini | Current model, free quota, policy and privacy verification |
+| Worker upload | Raw audio → streaming multipart envelope | Live upstream test with unknown outgoing Content-Length |
+| Storage | IndexedDB | 100 MB browser memory and storage test |
+| PDF | Amiri/Cairo embedded font | License check and RTL rendering test |
+
+## Completion log
+
+Add dated entries here after each phase. Include commit/hash where available and exact commands/results. Do not claim live API behavior unless tested against the live provider.

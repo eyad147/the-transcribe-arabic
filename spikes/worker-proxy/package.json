@@ -1,0 +1,19 @@
+{
+  "name": "@alt/worker-proxy-spike",
+  "private": true,
+  "version": "0.0.0",
+  "type": "module",
+  "description": "Phase 0: prove a Worker can stream raw audio as a multipart request to a fixed provider without buffering, cap actual bytes, and produce a matching boundary.",
+  "scripts": {
+    "dev": "wrangler dev --port 8787 --ip 127.0.0.1",
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit",
+    "integration": "node integration.mjs"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "5.20261202.1",
+    "typescript": "7.0.2",
+    "vitest": "5.1.2",
+    "wrangler": "4.171.0"
+  }
+}

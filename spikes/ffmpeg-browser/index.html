@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>FFmpeg.wasm feasibility spike</title>
+    <style>
+      :root { color-scheme: light dark; font-family: ui-sans-serif, system-ui, sans-serif; }
+      body { margin: 0; padding: 1.5rem; max-width: 1100px; }
+      h1 { font-size: 1.25rem; }
+      button { font: inherit; padding: 0.5rem 0.9rem; margin: 0 0.5rem 0.5rem 0; cursor: pointer; }
+      button:disabled { cursor: not-allowed; opacity: 0.5; }
+      #status { font-weight: 600; padding: 0.5rem 0; }
+      #status[data-state="error"] { color: #b00020; }
+      #status[data-state="done"] { color: #0a7d32; }
+      pre { background: #1113; padding: 0.75rem; overflow: auto; max-height: 45vh; font-size: 12px; }
+      .row { display: flex; gap: 1rem; flex-wrap: wrap; }
+      .row > div { flex: 1 1 480px; min-width: 0; }
+      code { font-size: 12px; }
+    </style>
+  </head>
+  <body>
+    <h1>FFmpeg.wasm single-thread feasibility spike</h1>
+    <p>
+      Served from <code>/alt-spike/</code> to simulate a GitHub Pages subpath. No
+      SharedArrayBuffer, no cross-origin isolation. Fixtures are synthetic and
+      served from a local HTTP server; nothing is uploaded anywhere.
+    </p>
+    <div>
+      <button id="load" type="button">1. Load FFmpeg</button>
+      <button id="functional" type="button" disabled>2. Functional test (formats + seeking)</button>
+      <button id="large" type="button" disabled>3. Large test (120 min / 100 MB)</button>
+      <label style="margin-left: 0.5rem; font-size: 0.9rem;">
+        <input id="full" type="checkbox" checked /> include full 2-hour conversion
+      </label>
+    </div>
+    <div id="status" data-state="idle">idle</div>
+    <div class="row">
+      <div>
+        <h2>Log</h2>
+        <pre id="log"></pre>
+      </div>
+      <div>
+        <h2>Results</h2>
+        <pre id="results">[]</pre>
+      </div>
+    </div>
+    <script type="module" src="./src/main.ts"></script>
+  </body>
+</html>

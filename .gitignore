@@ -1,0 +1,58 @@
+# Dependencies
+node_modules/
+.pnpm-store/
+
+# Build output
+dist/
+build/
+*.tsbuildinfo
+coverage/
+# FFmpeg core is copied from node_modules at build time; never commit 32 MB of wasm.
+spikes/ffmpeg-browser/public/ffmpeg-core/
+
+# Environment and secrets
+.env
+.env.*
+!.env.example
+.dev.vars
+.dev.vars.*
+!.dev.vars.example
+.wrangler/
+.secrets/
+
+# Local audio, transcripts, fixtures, benchmark data, ground truth
+# These must never be committed: private recordings and reference text.
+.local-fixtures/
+.local-data/
+benchmark-data/
+ground-truth/
+*.mp3
+*.m4a
+*.aac
+*.wav
+*.flac
+*.ogg
+*.opus
+*.mp4
+*.mov
+*.mkv
+*.webm
+*.docx
+*.srt
+*.vtt
+!spikes/**/fixtures/*.gitkeep
+
+# Generated knowledge graph (graphify) — reproducible, not source
+graphify-out/
+
+# Logs and OS junk
+*.log
+npm-debug.log*
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# Editor
+.vscode/*
+!.vscode/extensions.json
+.idea/
