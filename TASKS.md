@@ -290,7 +290,7 @@ Phase 0 exit criteria: **now met** for the locally actionable scope — provider
 - [ ] Show unknown-outcome status for network interruption after upload, since provider-side processing may have completed.
 - [ ] Use unique attempt keys and logical chunk IDs; do not claim exactly-once provider execution without provider support.
 - [ ] Track provider, model, request count, audio seconds, successes, failures, retries, and timestamps locally.
-- [ ] Display quota as known/unknown based on verified data; never invent remaining credits.
+- [x] Display quota as known/unknown based on verified data; never invent remaining credits. (Job usage panel shows local per-job counts and "Quota: unknown".)
 - [ ] Add an option to export partial transcription after a failed job.
 
 **Acceptance:** Simulated 429, 500, timeout, invalid credentials, and connection loss produce expected retry/no-retry behavior. Completed chunks are not resubmitted on normal resume.

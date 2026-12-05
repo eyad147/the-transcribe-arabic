@@ -9,7 +9,7 @@ import {
   startJob,
 } from '../lib/jobs/controller';
 import { resetFailedChunks, type TranscriptionRunner } from '../lib/jobs/runner';
-import type { ChunkRecord, TranscriptRecord, TranscriptionJob } from '../lib/jobs/types';
+import type { ChunkRecord, TranscriptRecord, TranscriptionJob, UsageRecord } from '../lib/jobs/types';
 import { formatDuration } from '../lib/audio/metadata';
 import { formatBytes, formatDateTime } from '../lib/format';
 import { ChunkStatusBadge, JobStatusBadge, Notice, ProgressBar } from '../components/ui';
@@ -49,6 +49,7 @@ export function JobView({
   const [job, setJob] = useState<TranscriptionJob | null>(null);
   const [chunks, setChunks] = useState<ChunkRecord[]>([]);
   const [transcript, setTranscript] = useState<TranscriptRecord | null>(null);
+  const [usage, setUsage] = useState<UsageRecord[]>([]);
   const [loading, setLoading] = useState(true);
   const [running, setRunning] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -64,14 +65,16 @@ export function JobView({
   const runningRef = useRef(false);
 
   const load = useCallback(async () => {
-    const [loadedJob, loadedChunks, loadedTranscript] = await Promise.all([
+    const [loadedJob, loadedChunks, loadedTranscript, loadedUsage] = await Promise.all([
       db.getJob(jobId),
       db.listChunks(jobId),
       db.getTranscript(jobId),
+      db.listUsage(jobId),
     ]);
     setJob(loadedJob ?? null);
     setChunks(loadedChunks);
     setTranscript(loadedTranscript ?? null);
+    setUsage(loadedUsage);
     setLoading(false);
   }, [db, jobId]);
 
@@ -236,6 +239,14 @@ export function JobView({
   const isPaused = job.status === 'paused';
   const isFinished = job.status === 'completed' || job.status === 'needs-review';
   const canOpenTranscript = Boolean(transcript?.verbatim);
+
+  const providerRequests = usage.length;
+  const audioSeconds = usage.reduce((sum, item) => sum + item.audioSeconds, 0);
+  const successes = usage.filter((item) => item.success).length;
+  const failures = providerRequests - successes;
+  const retries = usage.reduce((sum, item) => sum + Math.max(0, item.attempts - 1), 0);
+  const providersUsed = Array.from(new Set(usage.map((item) => item.provider)));
+  const modelsUsed = Array.from(new Set(usage.map((item) => item.model)));
 
   return (
     <div className="page-grid" dir="auto">
@@ -419,6 +430,51 @@ export function JobView({
               </tbody>
             </table>
           </div>
+        )}
+      </section>
+
+      <section className="card">
+        <div className="card-head">
+          <h2>Usage (this job, local)</h2>
+          <span className="muted small">Quota: unknown</span>
+        </div>
+        {providerRequests === 0 ? (
+          <p className="muted small">No provider requests recorded yet. Nothing is counted against any quota until a request is sent.</p>
+        ) : (
+          <>
+            <p className="muted small">
+              {providerRequests} provider request{providerRequests === 1 ? '' : 's'} ·{' '}
+              {Math.round(audioSeconds * 10) / 10} audio-seconds sent · {successes} success · {failures}{' '}
+              failed · {retries} retr{retries === 1 ? 'y' : 'ies'} · provider{providersUsed.length === 1 ? '' : 's'}:{' '}
+              {providersUsed.join(', ')} · model{modelsUsed.length === 1 ? '' : 's'}: {modelsUsed.join(', ')}
+            </p>
+            <p className="muted small">
+              Counts are local and per job; no provider quota endpoint is consulted. Remaining quota is
+              unknown. Chunk re-transcription may send overlapping audio twice.
+            </p>
+            <div style={{ overflowX: 'auto' }}>
+              <table>
+                <thead>
+                  <tr>
+                    <th>#</th><th>Provider</th><th>Model</th><th>Audio s</th><th>Attempts</th><th>Result</th><th>Error</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {usage.map((item, index) => (
+                    <tr key={item.id ?? `${item.jobId}-${item.chunkIndex}-${index}`}>
+                      <td className="muted small">{item.chunkIndex + 1}</td>
+                      <td className="small">{item.provider}</td>
+                      <td className="small muted">{item.model}</td>
+                      <td className="small">{Math.round(item.audioSeconds * 10) / 10}</td>
+                      <td className="small">{item.attempts}</td>
+                      <td className="small">{item.success ? 'ok' : 'failed'}</td>
+                      <td className="small" style={{ color: 'var(--danger)' }}>{item.errorCode ?? '—'}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </>
         )}
       </section>
 
