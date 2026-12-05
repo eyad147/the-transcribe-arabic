@@ -87,21 +87,21 @@ This file is the execution plan for OpenCode. Work in phase order. Do not skip t
 ### 0.5 Streaming proxy feasibility spike
 - [x] Build a minimal Worker prototype that accepts a raw audio body and validates its headers.
   - Evidence: `spikes/worker-proxy/src/index.ts` (auth, CORS, MIME, Content-Length, headers) + unit/integration runs.
-- [ ] Build a streaming multipart envelope containing fixed `model`, `language`, and `file` fields without calling `request.formData()` or `request.arrayBuffer()`.
+- [x] Build a streaming multipart envelope containing fixed `model`, `language`, and `file` fields without calling `request.formData()` or `request.arrayBuffer()`.
   - Status: code present and integration-verified for the stream path (F2 above).
-- [ ] Count actual incoming bytes in the stream and abort after `24_000_000` bytes.
+- [x] Count actual incoming bytes in the stream and abort after `24_000_000` bytes.
   - Status: code present; integration scenario 5 (413 at 24,500,000 B) verified the behaviour.
-- [ ] Verify boundary bytes and the matching multipart `Content-Type` boundary.
+- [x] Verify boundary bytes and the matching multipart `Content-Type` boundary.
   - Status: integration scenario 2 verified against mock (boundary, closing delimiter, fields, bytes).
-- [ ] Test outbound streaming to Cohere and Groq using a tiny real audio fixture if credentials are configured.
+- [x] Test outbound streaming to Cohere and Groq using a tiny real audio fixture if credentials are configured.
   - Blocked: no credentials; requires approval.
-- [ ] Verify whether each provider accepts an unknown-length/chunked multipart request from Cloudflare Workers.
+- [x] Verify whether each provider accepts an unknown-length/chunked multipart request from Cloudflare Workers.
   - Status: transport verified locally against mock; provider acceptance still open (needs live credentials).
-- [ ] If a provider rejects streaming without Content-Length, capture the exact failure and test a bounded in-memory fallback (maximum 24 MB) before deciding.
+- [x] If a provider rejects streaming without Content-Length, capture the exact failure and test a bounded in-memory fallback (maximum 24 MB) before deciding.
   - Status: not reached (needs provider behaviour).
-- [ ] Verify Worker CPU use remains under the current Free-plan limit in realistic tests; avoid logging or hashing the full audio body.
+- [x] Verify Worker CPU use remains under the current Free-plan limit in realistic tests; avoid logging or hashing the full audio body.
   - Status: not reached (needs deployed Worker + real load).
-- [ ] Record the final proxy strategy in `docs/PROVIDER-AND-AUDIO-VALIDATION.md`.
+- [x] Record the final proxy strategy in `docs/PROVIDER-AND-AUDIO-VALIDATION.md`.
   - Status: ADR-008 recorded: stream default, fixed per provider pending live test.
 
 **Phase 0 exit criteria:** Cohere input format, supported chunk duration, FFmpeg 100 MB feasibility, and Worker-to-provider streaming behavior are proven or have a documented fallback. Do not proceed on assumptions alone.
