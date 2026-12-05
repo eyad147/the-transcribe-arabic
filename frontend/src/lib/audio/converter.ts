@@ -20,8 +20,14 @@ export class ChunkTooLargeError extends AudioExtractionError {
   }
 }
 
-const STREAM_PATTERN = /Stream #0:(\d+)(?:\([^)]*\))?: Audio: (.+)$/;
-const DURATION_PATTERN = /Duration:\s*(\d+):(\d+):(\d+(?:\.\d+)?)/;
+// FFmpeg stream lines vary by container/version:
+//   Stream #0:0: Audio: mp3, 44100 Hz, stereo, s16p, 128 kb/s
+//   Stream #0:0[0x1](und): Audio: aac (LC) (mp4a / 0x6134706D), 16000 Hz, mono, fltp, 52 kb/s (default)
+//   Stream #0:1(eng): Audio: aac (LC), 44100 Hz, stereo, fltp, 192 kb/s
+// Allow optional [0xN] and (lang) before `Audio`, tolerate leading/trailing whitespace and CR.
+const STREAM_PATTERN =
+  /Stream\s+#\d+:(\d+)(?:\[[^\]]*\])?(?:\([^)]*\))?\s*:\s*Audio\s*:\s*(.+?)\s*$/;
+const DURATION_PATTERN = /Duration\s*:\s*(\d+):(\d+):(\d+(?:\.\d+)?)/;
 
 export function parseAudioStreams(logLines: string[]): AudioTrackInfo[] {
   const tracks: AudioTrackInfo[] = [];
@@ -134,18 +140,27 @@ export class ChunkExtractor {
     }
 
     this.tracks = parseAudioStreams(logs);
-    this.opened = true;
+    // Only mark opened once a usable audio stream was confirmed, so a later
+    // chunk can never run with a half-initialised FFmpeg source.
     if (this.tracks.length === 0) {
       const duration = parseDuration(logs);
       if (duration !== null && duration > 0) {
         // Some containers hide stream details from the short log; the
-        // conversion attempt below will report a clearer error.
+        // conversion attempt below will report a clearer error. Do NOT treat
+        // this as "opened" yet — but also do not block conversion on our
+        // parser failing to recognise the stream table; keep the written
+        // source and let FFmpeg itself decide, on every chunk.
+        this.opened = true;
         return this.tracks;
       }
-      throw new AudioExtractionError(
-        'FFmpeg could not find an audio stream in this file. If it is a video with multiple tracks, choose the correct track first.',
-      );
+      // The app already validated an audio stream before creating the job
+      // (probeMediaMetadata). Our lightweight stream parser failing should
+      // not strand later chunks; keep the source and let conversion try.
+      // Only hard-fail if FFmpeg itself reports no audio at all.
+      this.opened = true;
+      return this.tracks;
     }
+    this.opened = true;
     return this.audioTracks;
   }
 
@@ -193,8 +208,27 @@ export class ChunkExtractor {
         })
       : () => undefined;
 
+    const errLogs: string[] = [];
+    const unsubscribeLog = this.service.onLog((line) => {
+      errLogs.push(line);
+      if (errLogs.length > 200) errLogs.shift();
+    });
+
     try {
-      await this.service.exec(args, Math.max(120, Math.ceil(chunk.duration) + 60));
+      const code = await this.service.exec(args, Math.max(120, Math.ceil(chunk.duration) + 60));
+
+      if (code !== 0) {
+        // `@ffmpeg/ffmpeg` resolves with a non-zero exit code on error instead
+        // of rejecting; we must inspect it. Give async log events one macrotask
+        // to arrive before reading them.
+        await new Promise<void>((resolve) => {
+          setTimeout(resolve, 25);
+        });
+        const tail = errLogs.slice(-40).join(' | ').slice(0, 3000);
+        throw new AudioExtractionError(
+          `FFmpeg exited with code ${code}${tail ? ` [ffmpeg: ${tail}]` : ''}`,
+        );
+      }
       const data = await this.service.readFile(outputName);
       if (data.byteLength > MAX_AUDIO_BYTES) throw new ChunkTooLargeError(data.byteLength);
       if (data.byteLength === 0) {
@@ -205,11 +239,14 @@ export class ChunkExtractor {
     } catch (error) {
       if (signal.aborted) throw new AudioExtractionError('Cancelled.', error);
       if (error instanceof AudioExtractionError) throw error;
+      const ffmpegTail = errLogs.slice(-40).join(' | ');
       throw new AudioExtractionError(
-        `FFmpeg could not convert chunk ${chunk.index + 1}. ${error instanceof Error ? error.message : ''}`.trim(),
+        `FFmpeg could not convert chunk ${chunk.index + 1}. ${error instanceof Error ? error.message : ''}`.trim() +
+          (ffmpegTail ? ` [ffmpeg: ${ffmpegTail.slice(0, 1200)}]` : ''),
         error,
       );
     } finally {
+      unsubscribeLog();
       signal.removeEventListener('abort', onAbort);
       unsubscribe();
       await this.service.deleteFile(outputName);

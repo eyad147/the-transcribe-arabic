@@ -133,7 +133,10 @@ export class FfmpegService {
   }
 
   async exec(args: string[], timeoutSeconds = 600): Promise<number> {
-    return this.require().exec(args, timeoutSeconds);
+    // `@ffmpeg/ffmpeg` expects a timeout in *milliseconds*; `is_timeout` in the
+    // core compares `timeout <= elapsedMs`. Passing seconds made short chunks
+    // abort (~1 s real-time budget), which killed conversion of larger chunks.
+    return this.require().exec(args, Math.max(1000, Math.round(timeoutSeconds * 1000)));
   }
 
   /** FFmpeg has no cooperative cancel API: terminate and reload next time. */
