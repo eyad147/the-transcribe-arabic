@@ -135,20 +135,35 @@ Phase 0 exit criteria: **now met** for the locally actionable scope — provider
 
 **Goal:** Establish a buildable, testable project with clear frontend/Worker boundaries.
 
-- [ ] Create root npm workspace configuration (unless an existing package manager is already established).
-- [ ] Create `frontend/` React + TypeScript + Vite app.
-- [ ] Create `worker/` TypeScript Cloudflare Worker project with Wrangler.
-- [ ] Create `shared/` types/schemas package if shared request types are beneficial.
-- [ ] Configure TypeScript strict mode.
-- [ ] Configure linting and formatting.
-- [ ] Add root scripts: `dev`, `build`, `typecheck`, `lint`, `test`, `test:e2e`, `worker:dev`, and explicit `worker:deploy`.
-- [ ] Add `.gitignore` for `.env*` (except safe examples), `.dev.vars`, `node_modules`, build output, audio files, transcript exports, local DBs, and benchmark data.
-- [ ] Add `.env.example` and `.dev.vars.example` containing placeholders only.
-- [ ] Add a basic README with prerequisites and local development instructions.
-- [ ] Add `docs/` directory and architecture/decision files.
-- [ ] Add a CI workflow for typecheck, lint, tests, and frontend build.
+- [x] Create root npm workspace configuration (unless an existing package manager is already established).
+- [x] Create `frontend/` React + TypeScript + Vite app.
+- [x] Create `worker/` TypeScript Cloudflare Worker project with Wrangler.
+- [x] Create `shared/` types/schemas package if shared request types are beneficial.
+- [x] Configure TypeScript strict mode.
+- [x] Configure linting and formatting.
+- [x] Add root scripts: `dev`, `build`, `typecheck`, `lint`, `test`, `test:e2e`, `worker:dev`, and explicit `worker:deploy`.
+- [x] Add `.gitignore` for `.env*` (except safe examples), `.dev.vars`, `node_modules`, build output, audio files, transcript exports, local DBs, and benchmark data.
+- [x] Add `.env.example` and `.dev.vars.example` containing placeholders only.
+- [x] Add a basic README with prerequisites and local development instructions.
+- [x] Add `docs/` directory and architecture/decision files.
+- [x] Add a CI workflow for typecheck, lint, tests, and frontend build.
 
 **Acceptance:** Fresh clone can install dependencies and run all root verification scripts without any real provider secrets.
+
+**Phase 1 status (2026-12-05): met.**
+
+- Workspaces: `frontend` (`@alt/frontend`), `worker` (`@alt/worker`), `shared` (`@alt/shared`); single root `package-lock.json`.
+- Root tooling consolidated at the repo root: `eslint.config.js` (flat config, ignores generated `.wrangler/**`, `spikes/**`, `graphify-out/**`) and `.prettierrc`; `npm run lint` and `npm run format` now cover all three workspaces, not just the frontend.
+- TypeScript is pinned to `5.9.3` in all workspaces because `typescript-eslint@8.74.0` peer-requires `typescript <6.1.0`. `typecheck` covers frontend app code *and* `vite.config.ts` (`tsconfig.node.json`), plus worker and shared.
+- `@alt/shared` is declared as a dependency by both `frontend` and `worker`; resolution works through the workspace symlink.
+- Verification (2026-12-05, Windows/PowerShell, locally reproduced and independently re-run by a second agent):
+  - `npm run typecheck` — PASS (frontend + worker + shared, 0 errors).
+  - `npm run lint` — PASS (0 errors, 0 warnings).
+  - `npm run test` — PASS (Vitest 5.1.2: 1 file, 2 tests).
+  - `npm run build` — PASS (`frontend/dist/index.html` + hashed `assets/` emitted).
+  - `npm run worker:dev` + `GET /api/health` → `200` `{"ok":true,"service":"arabic-lecture-transcriber","version":"0.0.0"}`; `GET /api/nope` → `404` `{"ok":false,"error":{"code":"not_found"}}`; worker and `workerd` processes stopped and port 8787 confirmed free.
+  - Secrets audit over tracked files: no provider key, password, or session secret present; `.env` / `.dev.vars` absent and git-ignored; example files contain placeholders only.
+- Known deliberate scope limits carried into later phases: `test:e2e` is still a placeholder (no browser suite until Phase 2/3 UI exists), and no FFmpeg dependencies are installed yet (Phase 3). Neither is needed to satisfy the Phase 1 acceptance criterion.
 
 ---
 
@@ -473,5 +488,26 @@ Phase 0 exit criteria: **now met** for the locally actionable scope — provider
   - Worker proxy spike: boot blocker fixed (`export const MAX_AUDIO_BYTES` → local `const`, workerd rejected the export); final integration run **10 passed / 0 failed**; stream and fixed-length outgoing modes verified against local mock; fixed-length now delivers a real `Content-Length` (fixed-length multipart body value); harness fixed (Node `http.request`). Evidence: `docs/evidence/worker-proxy-spike.md`.
 - Live provider smoke (2026-12-04, user-provided keys + explicit approval): Cohere 15-min chunk → **400** (multipart field-order bug in smoke harness; fields must precede file part) → corrected → **200 OK** with Arabic text; Groq 15-min chunk → **200 OK** with Arabic text + `x_groq` metadata. **15-minute chunk accepted by both providers; default chunk plan viable.**
 - Phase 0 exit criteria: **met** for the locally actionable scope (provider format, 15-min chunk acceptance, FFmpeg 100 MB feasibility, Worker-to-provider transport). Credential-gated accuracy/operations validation remains for Phase 10 / Phase 11+.
+
+### Phase 1 — 2026-12-05 — completed
+
+- Completed this session:
+  - npm-workspaces monorepo: `frontend/` (React 19.3.1 + Vite 8.4.1 + TypeScript 5.9.3), `worker/` (Cloudflare Worker + Wrangler 4.171.0), `shared/` (`@alt/shared` types), one root lockfile.
+  - Strict TypeScript (`tsconfig.base.json` + `strict`, `noUncheckedIndexedAccess`, `noImplicitOverride`, `noFallthroughCasesInSwitch`) extended by all three workspaces.
+  - Lint/format consolidated at the root: `eslint.config.js` (js + typescript-eslint + prettier integration) and `.prettierrc`; both run repo-wide.
+  - Root scripts: `dev`, `build`, `typecheck`, `lint`, `format`, `format:check`, `test`, `test:e2e` (placeholder), `worker:dev`, `worker:deploy`.
+  - Worker: `wrangler.toml` with pinned `compatibility_date = "2026-12-01"`; single default `fetch` export (no non-handler module exports — the workerd boot rule learned in Phase 0); `GET /api/health` + JSON 404 fallback.
+  - `.gitignore` (env files, build output, audio, exports, local DBs, benchmark/ground-truth dirs), `.env.example`/`.dev.vars.example` with placeholders only, README, `docs/ARCHITECTURE.md`, `docs/DECISIONS.md` (ADR-001…008), `.github/workflows/ci.yml` (Node 24 + `npm ci` → lint → typecheck → test → build).
+  - Review-driven fixes: root-wide lint (was frontend-only), worker now declares `@alt/shared`, `vite.config.ts` added to typecheck, TypeScript unified on 5.9.3 for the typescript-eslint peer range, optional `GEMINI_API_KEY` added to `Env`.
+- Verification (2026-12-05):
+  - `npm install` → 235 packages, 0 vulnerabilities.
+  - `npm run typecheck` → PASS (frontend app + `vite.config.ts`, worker, shared).
+  - `npm run lint` → PASS (0 problems).
+  - `npm run test` → PASS (Vitest 5.1.2, 1 file / 2 tests).
+  - `npm run build` → PASS (`dist/index.html` 0.41 kB, JS 219.08 kB / 68.50 kB gzip).
+  - `npm run worker:dev` → `GET /api/health` 200 `{"ok":true,"service":"arabic-lecture-transcriber","version":"0.0.0"}`; `GET /api/nope` 404 `{"ok":false,"error":{"code":"not_found"}}`; port 8787 freed after cleanup.
+  - Independent agent re-verification reproduced all of the above.
+- Deliberate deferrals: `test:e2e` placeholder until the UI lands; FFmpeg dependencies deferred to Phase 3; worker/shared unit-level tests arrive with their real logic in Phases 4–5.
+- Phase 1 acceptance: **met** — a fresh clone can install and run every root verification script with no provider secrets.
 
 Add dated entries here after each phase. Include commit/hash where available and exact commands/results. Do not claim live API behavior unless tested against the live provider.

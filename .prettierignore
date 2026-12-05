@@ -1,0 +1,9 @@
+node_modules/
+dist/
+coverage/
+spikes/
+graphify-out/
+.local-fixtures/
+package-lock.json
+docs/
+*.md

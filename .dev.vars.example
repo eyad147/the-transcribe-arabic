@@ -1,0 +1,10 @@
+# Local development secrets for the Cloudflare Worker (via `wrangler dev`).
+# Copy to `.dev.vars`. Never commit real values.
+
+APP_PASSWORD=changeme-app-password
+SESSION_SIGNING_SECRET=changeme-session-signing-secret
+
+COHERE_API_KEY=
+GROQ_API_KEY=
+
+GEMINI_API_KEY=

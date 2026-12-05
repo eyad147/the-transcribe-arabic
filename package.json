@@ -1,0 +1,31 @@
+{
+  "name": "the-transcribe-arabic",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "workspaces": [
+    "frontend",
+    "worker",
+    "shared"
+  ],
+  "scripts": {
+    "dev": "npm run dev --workspace frontend",
+    "build": "npm run build --workspace frontend",
+    "typecheck": "npm run typecheck --workspace frontend && npm run typecheck --workspace worker && npm run typecheck --workspace shared",
+    "lint": "eslint .",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
+    "test": "npm run test --workspace frontend",
+    "test:e2e": "echo \"test:e2e: no e2e suite configured yet\"",
+    "worker:dev": "npm run dev --workspace worker",
+    "worker:deploy": "npm run deploy --workspace worker"
+  },
+  "devDependencies": {
+    "@eslint/js": "9.39.5",
+    "eslint": "9.39.5",
+    "eslint-config-prettier": "10.1.9",
+    "globals": "17.15.0",
+    "prettier": "3.10.2",
+    "typescript-eslint": "8.74.0"
+  }
+}
