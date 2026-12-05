@@ -12,6 +12,8 @@ import { resetFailedChunks, type TranscriptionRunner } from '../lib/jobs/runner'
 import type { ChunkRecord, TranscriptRecord, TranscriptionJob, UsageRecord } from '../lib/jobs/types';
 import { formatDuration } from '../lib/audio/metadata';
 import { formatBytes, formatDateTime } from '../lib/format';
+import { mergeTranscripts } from '../lib/merge/merge';
+import { buildTxt } from '../lib/export/txt';
 import { ChunkStatusBadge, JobStatusBadge, Notice, ProgressBar } from '../components/ui';
 
 export interface JobViewProps {
@@ -248,6 +250,27 @@ export function JobView({
   const providersUsed = Array.from(new Set(usage.map((item) => item.provider)));
   const modelsUsed = Array.from(new Set(usage.map((item) => item.model)));
 
+  const exportPartial = () => {
+    const done = chunks
+      .filter((chunk) => chunk.status === 'completed' && (chunk.text ?? '').trim())
+      .sort((a, b) => a.index - b.index)
+      .map((chunk) => ({ index: chunk.index, text: chunk.text ?? '' }));
+    if (done.length === 0) return;
+    const merged = mergeTranscripts(done, {
+      overlapSeconds: job.settings.overlapSeconds,
+    });
+    const text = merged.text;
+    const blob = new Blob([buildTxt({ title: `${job.source.name} (partial)`, text })], { type: 'text/plain;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const anchor = document.createElement('a');
+    anchor.href = url;
+    anchor.download = `${job.source.name.replace(/[^A-Za-z0-9._-]+/g, '-') || 'transcript'}-partial.txt`;
+    document.body.append(anchor);
+    anchor.click();
+    anchor.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 10_000);
+  };
+
   return (
     <div className="page-grid" dir="auto">
       <div className="row">
@@ -361,6 +384,11 @@ export function JobView({
                     disabled={busyAction === 'retry' || needsSource}
                   >
                     {busyAction === 'retry' ? 'Retrying…' : 'Retry failed chunks'}
+                  </button>
+                ) : null}
+                {completed > 0 ? (
+                  <button className="btn" type="button" onClick={exportPartial} title="Download completed chunks; missing chunks are not recovered">
+                    Export partial transcript
                   </button>
                 ) : null}
                 {isFinished && canOpenTranscript ? (

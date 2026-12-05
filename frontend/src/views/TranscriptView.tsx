@@ -61,6 +61,13 @@ export function TranscriptView({
   const [notice, setNotice] = useState<string | null>(null);
   const [cleaning, setCleaning] = useState(false);
   const [cleanProgress, setCleanProgress] = useState<{ done: number; total: number } | null>(null);
+  // Verbatim editor: search/replace + simple edit history (undo/redo).
+  const [findText, setFindText] = useState('');
+  const [replaceText, setReplaceText] = useState('');
+  const [history, setHistory] = useState<string[]>([]);
+  const [historyIndex, setHistoryIndex] = useState(0);
+  const [compare, setCompare] = useState(false);
+  const [showChunks, setShowChunks] = useState(false);
 
   const load = useCallback(async () => {
     const [loadedJob, loadedChunks, loadedTranscript] = await Promise.all([
@@ -93,6 +100,63 @@ export function TranscriptView({
 
   const srtAvailable = canBuildSrt(chunks);
   const cleanupConfigured = capabilities?.cleanup.configured ?? false;
+
+  const matchCount = useMemo(() => {
+    if (!editing || findText.length === 0) return 0;
+    let count = 0;
+    let from = 0;
+    for (;;) {
+      const at = draft.indexOf(findText, from);
+      if (at === -1) break;
+      count += 1;
+      from = at + findText.length;
+    }
+    return count;
+  }, [draft, editing, findText]);
+
+  const updateDraft = (next: string) => {
+    setDraft(next);
+    const nextHistory = history.slice(0, historyIndex + 1);
+    nextHistory.push(next);
+    setHistory(nextHistory);
+    setHistoryIndex(nextHistory.length - 1);
+  };
+
+  const undoDraft = () => {
+    if (historyIndex <= 0) return;
+    const nextIndex = historyIndex - 1;
+    setHistoryIndex(nextIndex);
+    setDraft(history[nextIndex] ?? '');
+  };
+
+  const redoDraft = () => {
+    if (historyIndex >= history.length - 1) return;
+    const nextIndex = historyIndex + 1;
+    setHistoryIndex(nextIndex);
+    setDraft(history[nextIndex] ?? '');
+  };
+
+  const replaceFirst = () => {
+    if (findText.length === 0) return;
+    const at = draft.indexOf(findText);
+    if (at === -1) return;
+    updateDraft(draft.slice(0, at) + replaceText + draft.slice(at + findText.length));
+  };
+
+  const replaceAll = () => {
+    if (findText.length === 0) return;
+    updateDraft(draft.split(findText).join(replaceText));
+  };
+
+  const startEditing = () => {
+    const initial = verbatimText;
+    setDraft(initial);
+    setHistory([initial]);
+    setHistoryIndex(0);
+    setFindText('');
+    setReplaceText('');
+    setEditing(true);
+  };
 
   const saveEdits = async () => {
     if (!transcript) return;
@@ -361,11 +425,21 @@ export function TranscriptView({
                 <button className="btn btn-primary btn-sm" type="button" onClick={() => void saveEdits()}>
                   Save edits
                 </button>
+                <button className="btn btn-sm" type="button" onClick={undoDraft} disabled={historyIndex <= 0}>
+                  Undo
+                </button>
+                <button
+                  className="btn btn-sm"
+                  type="button"
+                  onClick={redoDraft}
+                  disabled={historyIndex >= history.length - 1}
+                >
+                  Redo
+                </button>
                 <button
                   className="btn btn-sm"
                   type="button"
                   onClick={() => {
-                    setDraft(verbatimText);
                     setEditing(false);
                   }}
                 >
@@ -374,14 +448,7 @@ export function TranscriptView({
               </>
             ) : (
               <>
-                <button
-                  className="btn btn-sm"
-                  type="button"
-                  onClick={() => {
-                    setDraft(verbatimText);
-                    setEditing(true);
-                  }}
-                >
+                <button className="btn btn-sm" type="button" onClick={startEditing}>
                   Edit transcript
                 </button>
                 {transcript.editedVerbatim ? (
@@ -399,15 +466,75 @@ export function TranscriptView({
           </div>
         ) : null}
 
-        {editing && tab === 'verbatim' ? (
-          <textarea
-            className="transcript"
-            dir={dir}
-            value={draft}
-            onChange={(event) => setDraft(event.target.value)}
-            rows={18}
-            spellCheck={false}
-          />
+        {tab === 'clean' && cleanText ? (
+          <div className="row" style={{ marginBottom: '0.5rem' }}>
+            <label className="toggle">
+              <input type="checkbox" checked={compare} onChange={(event) => setCompare(event.target.checked)} />
+              <span>Show changes (verbatim ↔ clean)</span>
+            </label>
+          </div>
+        ) : null}
+
+        {compare && tab === 'clean' && cleanText ? (
+          <div className="two-col">
+            <div>
+              <h3>Verbatim (preserved)</h3>
+              <div className="transcript" dir={dir}>{verbatimText}</div>
+            </div>
+            <div>
+              <h3>Clean (derived, original kept)</h3>
+              <div className="transcript" dir={dir}>{cleanText}</div>
+            </div>
+          </div>
+        ) : editing && tab === 'verbatim' ? (
+          <>
+            <div className="row" style={{ marginBottom: '0.5rem' }}>
+              <label className="field" style={{ flex: 1, minWidth: '8rem' }}>
+                Find
+                <input
+                  type="text"
+                  dir={dir}
+                  value={findText}
+                  onChange={(event) => setFindText(event.target.value)}
+                  spellCheck={false}
+                />
+              </label>
+              <label className="field" style={{ flex: 1, minWidth: '8rem' }}>
+                Replace
+                <input
+                  type="text"
+                  dir={dir}
+                  value={replaceText}
+                  onChange={(event) => setReplaceText(event.target.value)}
+                  spellCheck={false}
+                />
+              </label>
+              <button className="btn btn-sm" type="button" onClick={replaceFirst} disabled={matchCount === 0}>
+                Replace first
+              </button>
+              <button className="btn btn-sm" type="button" onClick={replaceAll} disabled={matchCount === 0}>
+                Replace all ({matchCount})
+              </button>
+            </div>
+            <textarea
+              className="transcript"
+              dir={dir}
+              value={draft}
+              onChange={(event) => updateDraft(event.target.value)}
+              onKeyDown={(event) => {
+                const mod = event.ctrlKey || event.metaKey;
+                if (mod && event.key.toLowerCase() === 'z' && !event.shiftKey) {
+                  event.preventDefault();
+                  undoDraft();
+                } else if (mod && (event.key.toLowerCase() === 'y' || (event.shiftKey && event.key.toLowerCase() === 'z'))) {
+                  event.preventDefault();
+                  redoDraft();
+                }
+              }}
+              rows={18}
+              spellCheck={false}
+            />
+          </>
         ) : (
           <div className="transcript" dir={dir}>
             {shownText || (
@@ -437,6 +564,34 @@ export function TranscriptView({
         ) : null}
       </section>
 
+      <section className="card">
+        <div className="card-head">
+          <div>
+            <h3>Per-chunk raw provider text</h3>
+            <p className="muted small">
+              Immutable recognizer output per chunk; the merged verbatim above is derived separately.
+            </p>
+          </div>
+          <button className="btn btn-sm" type="button" onClick={() => setShowChunks((value) => !value)}>
+            {showChunks ? 'Hide' : `Show ${chunks.length} chunks`}
+          </button>
+        </div>
+        {showChunks ? (
+          <div className="stack">
+            {chunks.map((chunk) => (
+              <details key={chunk.id} className="chunk-raw">
+                <summary id={`chunk-${chunk.index}`}>
+                  Chunk {chunk.index + 1} · {chunk.text?.length ?? 0} chars · {chunk.status}
+                </summary>
+                <div className="transcript" dir={dir} style={{ maxHeight: '14rem', overflow: 'auto' }}>
+                  {chunk.text ?? <span className="muted">No text.</span>}
+                </div>
+              </details>
+            ))}
+          </div>
+        ) : null}
+      </section>
+
       {transcript.mergeFlags.length > 0 ? (
         <section className="card">
           <div className="card-head">
@@ -457,6 +612,21 @@ export function TranscriptView({
                 <div className="small">{flag.message}</div>
                 <div className="muted small">
                   matched {flag.matchedTokens} tokens · confidence {Math.round(flag.score * 100)}%
+                </div>
+                <div className="row" style={{ marginTop: '0.3rem' }}>
+                  <button
+                    className="btn btn-ghost btn-sm"
+                    type="button"
+                    onClick={() => {
+                      setShowChunks(true);
+                      setTab('verbatim');
+                      requestAnimationFrame(() => {
+                        document.getElementById(`chunk-${flag.chunks[1]}`)?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                      });
+                    }}
+                  >
+                    Jump to affected chunks
+                  </button>
                 </div>
               </div>
             ))}

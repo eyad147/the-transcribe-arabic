@@ -637,3 +637,7 @@ tr:last-child td {
     font-size: 0.84rem;
   }
 }
+
+.two-col { display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; }
+@media (max-width: 720px) { .two-col { grid-template-columns: 1fr; } }
+.chunk-raw { border: 1px solid var(--border, #ccc); border-radius: 8px; padding: 0.5rem; }

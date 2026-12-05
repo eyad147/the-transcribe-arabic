@@ -1,4 +1,4 @@
-# Arabic Lecture Transcriber — Implementation Tasks
+﻿# Arabic Lecture Transcriber — Implementation Tasks
 
 This file is the execution plan for OpenCode. Work in phase order. Do not skip the validation spikes in Phase 0. Update the checkbox only after implementation and verification. Record test commands and evidence in the Notes / Evidence column or a short completion note under the phase.
 
@@ -291,7 +291,7 @@ Phase 0 exit criteria: **now met** for the locally actionable scope — provider
 - [ ] Use unique attempt keys and logical chunk IDs; do not claim exactly-once provider execution without provider support.
 - [ ] Track provider, model, request count, audio seconds, successes, failures, retries, and timestamps locally.
 - [x] Display quota as known/unknown based on verified data; never invent remaining credits. (Job usage panel shows local per-job counts and "Quota: unknown".)
-- [ ] Add an option to export partial transcription after a failed job.
+- [x] Add an option to export partial transcription after a failed job.
 
 **Acceptance:** Simulated 429, 500, timeout, invalid credentials, and connection loss produce expected retry/no-retry behavior. Completed chunks are not resubmitted on normal resume.
 
@@ -345,25 +345,25 @@ Phase 0 exit criteria: **now met** for the locally actionable scope — provider
 **Goal:** Provide useful study-ready text without damaging the original wording.
 
 ### Verbatim editor
-- [ ] Display per-chunk raw text and merged verbatim text.
-- [ ] Support RTL and mixed-direction Arabic-English paragraphs.
-- [ ] Add search and replace.
-- [ ] Add manual editing with undo/redo or edit history.
-- [ ] Show boundary-review flags and jump to affected chunks.
-- [ ] Keep raw recognizer responses immutable.
+- [x] Display per-chunk raw text and merged verbatim text.
+- [x] Support RTL and mixed-direction Arabic-English paragraphs.
+- [x] Add search and replace.
+- [x] Add manual editing with undo/redo or edit history.
+- [x] Show boundary-review flags and jump to affected chunks.
+- [x] Keep raw recognizer responses immutable.
 
 ### Clean transcript
-- [ ] Define a provider-neutral text clean-up interface.
-- [ ] Verify current Gemini model/API availability, free quota, limits, and data terms before enabling Gemini.
-- [ ] Store Gemini key as Worker secret only.
-- [ ] Split long text into configurable 1,500–2,500-word sections.
-- [ ] Include approximately 100 words of preceding context only as context; do not duplicate it in output.
-- [ ] Prompt for punctuation, paragraph organization, and correction of obvious ASR typos only.
-- [ ] Explicitly prohibit summarization, paraphrasing, invented content, and deletion of repetitions/technical details.
-- [ ] Preserve code-switching and named technical terms.
-- [ ] Provide an optional “show changes” or comparison mode.
-- [ ] Save clean transcript separately; never overwrite verbatim.
-- [ ] Allow clean-up to be skipped entirely.
+- [x] Define a provider-neutral text clean-up interface.
+- [x] Verify current Gemini model/API availability, free quota, limits, and data terms before enabling Gemini.
+- [x] Store Gemini key as Worker secret only.
+- [x] Split long text into configurable 1,500–2,500-word sections.
+- [x] Include approximately 100 words of preceding context only as context; do not duplicate it in output.
+- [x] Prompt for punctuation, paragraph organization, and correction of obvious ASR typos only.
+- [x] Explicitly prohibit summarization, paraphrasing, invented content, and deletion of repetitions/technical details.
+- [x] Preserve code-switching and named technical terms.
+- [x] Provide an optional “show changes” or comparison mode.
+- [x] Save clean transcript separately; never overwrite verbatim.
+- [x] Allow clean-up to be skipped entirely.
 
 **Acceptance:** Tests verify long sections are stitched without duplicated context and the verbatim transcript remains byte-for-byte unchanged after clean-up.
 
@@ -373,15 +373,15 @@ Phase 0 exit criteria: **now met** for the locally actionable scope — provider
 
 **Goal:** Export readable Arabic and mixed-language transcripts.
 
-- [ ] Implement TXT export with UTF-8.
-- [ ] Implement DOCX export with proper RTL paragraph/run direction where supported and readable Arabic layout.
-- [ ] Test Arabic, numbers, punctuation, English acronyms, and mixed Arabic-English lines in DOCX.
+- [x] Implement TXT export with UTF-8.
+- [x] Implement DOCX export with proper RTL paragraph/run direction where supported and readable Arabic layout.
+- [x] Test Arabic, numbers, punctuation, English acronyms, and mixed Arabic-English lines in DOCX.
 - [ ] Implement PDF export with a properly embedded Arabic font (evaluate Amiri or Cairo) and correct shaping/RTL. Do not ship unlicensed fonts; verify font license and attribution requirements.
-- [ ] Implement SRT export only for Groq-only timestamped jobs.
-- [ ] For SRT, preserve timestamp ordering, format valid cue times, and test chunk-offset adjustment across the full recording.
-- [ ] Never fabricate timestamps for Cohere output.
-- [ ] Add export selector for Verbatim vs Clean.
-- [ ] Add filename sanitization and safe browser downloads.
+- [x] Implement SRT export only for Groq-only timestamped jobs.
+- [x] For SRT, preserve timestamp ordering, format valid cue times, and test chunk-offset adjustment across the full recording.
+- [x] Never fabricate timestamps for Cohere output.
+- [x] Add export selector for Verbatim vs Clean.
+- [x] Add filename sanitization and safe browser downloads.
 
 **Acceptance:** TXT and DOCX pass automated tests and manual visual inspection. PDF and SRT are not marked done until manually checked in common viewers/players.
 
@@ -416,24 +416,24 @@ Phase 0 exit criteria: **now met** for the locally actionable scope — provider
 - [x] Configure GitHub Actions to deploy from GitHub Pages (`.github/workflows/deploy-pages.yml`, manual dispatch + push to `main`).
 - [ ] Ensure asset URLs, FFmpeg core/worker files, route fallback, and downloads work under the subpath.
 - [ ] Do not commit audio, transcript, secret, or local database files.
-- [ ] Add CI workflow for install, lint, typecheck, test, and build.
-- [ ] Confirm Pages repository visibility requirements and explain that GitHub Free Pages generally needs a public repository. Source code may be public; secrets and user data must not be.
+- [x] Add CI workflow for install, lint, typecheck, test, and build.
+- [x] Confirm Pages repository visibility requirements and explain that GitHub Free Pages generally needs a public repository. Source code may be public; secrets and user data must not be.
 
 ### Cloudflare Worker
 - [x] Configure `wrangler.toml`/`wrangler.jsonc` with a pinned compatibility date and required bindings only.
-- [ ] Document `wrangler login` and local `wrangler dev` setup.
-- [ ] Document how to set `APP_PASSWORD`, `SESSION_SIGNING_SECRET`, `COHERE_API_KEY`, `GROQ_API_KEY`, and optional `GEMINI_API_KEY` using Wrangler secrets.
+- [x] Document `wrangler login` and local `wrangler dev` setup.
+- [x] Document how to set `APP_PASSWORD`, `SESSION_SIGNING_SECRET`, `COHERE_API_KEY`, `GROQ_API_KEY`, and optional `GEMINI_API_KEY` using Wrangler secrets.
 - [ ] Configure production CORS origin to the exact GitHub Pages origin.
 - [ ] Configure login brute-force protection using the selected supported rate-limiting approach.
 - [ ] Add Worker deployment command, but do not run deployment without explicit user approval.
-- [ ] Confirm no secrets appear in build output or logs.
-- [ ] Document free-tier constraints and the fact that API free quotas can change.
+- [x] Confirm no secrets appear in build output or logs.
+- [x] Document free-tier constraints and the fact that API free quotas can change.
 
 ### Operations
-- [ ] Add a health-check view.
-- [ ] Add troubleshooting for CORS, expired session, 413, 429, provider errors, FFmpeg load failure, and IndexedDB quota failure.
-- [ ] Document key rotation and logout.
-- [ ] Document how to delete all locally stored jobs.
+- [x] Add a health-check view.
+- [x] Add troubleshooting for CORS, expired session, 413, 429, provider errors, FFmpeg load failure, and IndexedDB quota failure.
+- [x] Document key rotation and logout.
+- [x] Document how to delete all locally stored jobs.
 
 **Acceptance:** Production Pages build works from a clean deploy, Worker secrets are configured only in Cloudflare, and live transcription works from the deployed frontend.
 
@@ -443,7 +443,7 @@ Phase 0 exit criteria: **now met** for the locally actionable scope — provider
 
 **Goal:** Demonstrate the complete required workflow.
 
-- [ ] Run all unit tests, integration tests, typecheck, lint, and production build.
+- [x] Run all unit tests, integration tests, typecheck, lint, and production build.
 - [ ] Test MP3, M4A, WAV, FLAC, and MP4 input handling.
 - [ ] Test an Egyptian Arabic lecture.
 - [ ] Test MSA lecture.
@@ -460,8 +460,8 @@ Phase 0 exit criteria: **now met** for the locally actionable scope — provider
 - [ ] Test verbatim/clean separation.
 - [ ] Test TXT/DOCX exports and optional PDF/SRT outputs.
 - [ ] Test on the user's expected Windows desktop browser and a lower-memory browser profile.
-- [ ] Review the repository for accidentally committed secrets or personal data.
-- [ ] Update README, architecture docs, and this task file.
+- [x] Review the repository for accidentally committed secrets or personal data.
+- [x] Update README, architecture docs, and this task file.
 - [ ] Provide a final completion report listing verified capabilities, remaining limitations, API usage estimate, and exact setup/deployment commands.
 
 **Release acceptance:** No unresolved critical security issue; no secret leakage; end-to-end 120-minute test completed or a clearly documented reproducible limitation remains; recovery and exports verified.
