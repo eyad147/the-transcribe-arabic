@@ -142,3 +142,13 @@ A 30-day retention figure exists only for Grounding with Google Search (`https:/
 1. Exact free-tier RPM/TPM/RPD for `gemini-4-hydrogen`, `gemini-3.8-flash`, `gemini-3.6-flash`, `gemini-3.5-flash-lite` — not published on docs; would confirm by logging into AI Studio at `https://aistudio.google.com/rate-limit`.
 2. Actual retention duration for unpaid-tier prompts/responses — not published in the terms; would confirm via the referenced Google Privacy Policy or a direct terms statement.
 3. Whether free-tier quotas include a daily-refilling allowance — the docs do not state this; do not claim it.
+
+## Live clean-up smoke — 2026-12-05
+
+- Local Worker (wrangler dev) with `GEMINI_API_KEY` set from a user-supplied key (never printed, not persisted; `.dev.vars` scrubbed after the test; nothing in git).
+- Model resolved: `gemini-3.5-flash-lite` (default `DEFAULT_GEMINI_MODEL`, override `GEMINI_MODEL`).
+- Request: POST /api/clean (signed session) with Arabic `text` (168 chars) + `dialect=Egyptian Arabic`.
+- Result: **200 OK** `ok=true`, `meta.truncated=false`, `elapsedMs=3289`.
+- Sample (synthetic, no real data): unpunctuated MSA input returned with correct commas/paragraphing; no wording, repetitions, dialect, or technical-term changes; no invented content.
+- Without the key, the same call returns **503 `cleanup_disabled`** and `GET /api/capabilities` reports `cleanup.configured=false`.
+
