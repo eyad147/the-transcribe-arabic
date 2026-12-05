@@ -62,6 +62,19 @@ export interface SourceFileRecord {
   savedAt: number;
 }
 
+/** Export/import backup for transcript/job metadata (no source audio blobs). */
+export interface BackupData {
+  version: 1;
+  exportedAt: number;
+  jobs: TranscriptionJob[];
+  chunks: ChunkRecord[];
+  transcripts: TranscriptRecord[];
+  usage: UsageRecord[];
+  settings: StoredSettings[];
+}
+
+const BACKUP_STORES = ['jobs', 'chunks', 'transcripts', 'usage', 'settings'] as const;
+
 export class AppDatabase implements JobStore {
   private constructor(private readonly db: IDBDatabase) {
     db.onversionchange = () => db.close();
@@ -243,6 +256,30 @@ export class AppDatabase implements JobStore {
     for (const name of ['jobs', 'chunks', 'transcripts', 'usage', 'sourceFiles'] as const) {
       tx.objectStore(name).clear();
     }
+    await transactionDone(tx);
+  }
+
+  async exportAll(): Promise<BackupData> {
+    const tx = this.db.transaction([...BACKUP_STORES], 'readonly');
+    const [jobs, chunks, transcripts, usage, settings] = await Promise.all([
+      request<TranscriptionJob[]>(tx.objectStore('jobs').getAll()),
+      request<ChunkRecord[]>(tx.objectStore('chunks').getAll()),
+      request<TranscriptRecord[]>(tx.objectStore('transcripts').getAll()),
+      request<UsageRecord[]>(tx.objectStore('usage').getAll()),
+      request<StoredSettings[]>(tx.objectStore('settings').getAll()),
+    ]);
+    return { version: 1, exportedAt: Date.now(), jobs, chunks, transcripts, usage, settings };
+  }
+
+  async importAll(data: BackupData): Promise<void> {
+    if (!data || data.version !== 1) throw new Error('Unsupported or malformed backup file.');
+    const tx = this.db.transaction([...BACKUP_STORES], 'readwrite');
+    for (const name of BACKUP_STORES) tx.objectStore(name).clear();
+    for (const job of data.jobs ?? []) tx.objectStore('jobs').put(job);
+    for (const chunk of data.chunks ?? []) tx.objectStore('chunks').put(chunk);
+    for (const transcript of data.transcripts ?? []) tx.objectStore('transcripts').put(transcript);
+    for (const usage of data.usage ?? []) tx.objectStore('usage').put(usage);
+    for (const setting of data.settings ?? []) tx.objectStore('settings').put(setting);
     await transactionDone(tx);
   }
 

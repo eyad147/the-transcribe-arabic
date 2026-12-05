@@ -87,6 +87,39 @@ export function SettingsView({ db, settings, onSave, onClearedAll }: SettingsVie
     }
   };
 
+  const exportBackup = async () => {
+    setError(null);
+    try {
+      const data = await db.exportAll();
+      const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json;charset=utf-8' });
+      const url = URL.createObjectURL(blob);
+      const anchor = document.createElement('a');
+      anchor.href = url;
+      anchor.download = `transcript-backup-${new Date().toISOString().slice(0, 10)}.json`;
+      document.body.append(anchor);
+      anchor.click();
+      anchor.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 10_000);
+      setNotice('Backup downloaded. It contains job + transcript metadata, not audio.');
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : 'Could not export backup.');
+    }
+  };
+
+  const importBackup = async (file: File | null | undefined) => {
+    if (!file) return;
+    setError(null);
+    try {
+      const text = await file.text();
+      const data = JSON.parse(text) as unknown;
+      await db.importAll(data as Parameters<AppDatabase['importAll']>[0]);
+      setNotice('Backup imported. Refreshing.');
+      onClearedAll();
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : 'Could not import backup.');
+    }
+  };
+
   return (
     <div className="page-grid" dir="auto">
       <form className="card" onSubmit={(event) => void save(event)}>
@@ -252,6 +285,20 @@ export function SettingsView({ db, settings, onSave, onClearedAll }: SettingsVie
         <button className="btn btn-danger" type="button" onClick={() => void clearAll()} disabled={clearing}>
           {clearing ? 'Deleting…' : 'Delete all local job data'}
         </button>
+        <div className="row" style={{ marginTop: '0.6rem' }}>
+          <button className="btn btn-sm" type="button" onClick={() => void exportBackup()}>
+            Export backup (JSON)
+          </button>
+          <label className="btn btn-sm" style={{ cursor: 'pointer' }}>
+            Import backup
+            <input
+              type="file"
+              accept="application/json,.json"
+              style={{ display: 'none' }}
+              onChange={(event) => void importBackup(event.target.files?.item(0))}
+            />
+          </label>
+        </div>
       </section>
     </div>
   );

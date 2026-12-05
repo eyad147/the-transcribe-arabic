@@ -181,6 +181,26 @@ describe('IndexedDB persistence', () => {
     expect(await db.getSourceFile('job_a')).toBeUndefined();
   });
 
+  it('exports and re-imports all local data', async () => {
+    const db = await open();
+    await db.putJob(job('job_a'));
+    await db.putChunk({ id: 'job_a-0', jobId: 'job_a', index: 0, start: 0, end: 1, duration: 1, status: 'completed', attempts: 1, provider: 'cohere', model: 'm', text: '????', segments: null, error: null, unknownOutcome: false, lastAttemptKey: null, updatedAt: 1 });
+    await db.putTranscript({ jobId: 'job_a', verbatim: '????', editedVerbatim: null, clean: null, cleanModel: null, cleanUpdatedAt: null, mergeFlags: [], diagnostics: [], updatedAt: 1 });
+    await db.addUsage({ jobId: 'job_a', provider: 'cohere', model: 'm', chunkIndex: 0, audioSeconds: 1, requestBytes: 1, elapsedMs: 1, attempts: 1, success: true, errorCode: null, at: 1 });
+    const backup = await db.exportAll();
+    expect(backup.version).toBe(1);
+    expect(backup.jobs).toHaveLength(1);
+    expect(backup.chunks).toHaveLength(1);
+    expect(backup.transcripts).toHaveLength(1);
+    expect(backup.usage).toHaveLength(1);
+
+    const db2 = await open();
+    await db2.importAll(backup);
+    expect(await db2.getJob('job_a')).toBeDefined();
+    expect((await db2.getTranscript('job_a'))?.verbatim).toBe('????');
+    expect(await db2.listUsage('job_a')).toHaveLength(1);
+  });
+
   it('reports a quota error clearly', async () => {
     const db = await open();
     const spy = vi.spyOn(IDBObjectStore.prototype, 'put').mockImplementation(() => {
