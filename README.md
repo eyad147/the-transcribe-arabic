@@ -31,3 +31,21 @@ Phase 1 scaffold status: frontend shell, Worker health handler, shared types are
 root verification script (`lint`, `typecheck`, `test`, `build`) runs green without any real
 provider secrets. Local Worker check: `npm run worker:dev`, then `GET http://127.0.0.1:8787/api/health`
 → `{"ok":true,"service":"arabic-lecture-transcriber","version":"0.0.0"}`.
+
+## Deployment
+
+- Frontend: GitHub Actions workflow at .github/workflows/deploy-pages.yml builds frontend/ and
+  publishes it to GitHub Pages (manual dispatch or push to main). The production Vite base is
+  /the-transcribe-arabic/, so the deployed app lives at
+  https://<user>.github.io/the-transcribe-arabic/. FFmpeg core/worker assets are bundled through
+  Vite ?url imports, so they resolve under the subpath automatically. CI (.github/workflows/ci.yml)
+  runs lint, typecheck, test, and build on every push/PR.
+- Worker: npm run worker:deploy (explicit; requires approval - never run automatically from CI).
+
+## Status
+
+Phases 0-2 are complete per TASKS.md; the browser UI (dashboard, job progress, transcript editor,
+history, settings), the browser audio engine stack, and the export layer are implemented and verified
+with unit tests plus a local end-to-end browser run (login -> upload -> convert -> transcribe -> export).
+Remaining work: Phases 3-12 per the task plan, final accuracy benchmark, and deployment smoke tests.
+

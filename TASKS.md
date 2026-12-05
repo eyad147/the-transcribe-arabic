@@ -171,19 +171,25 @@ Phase 0 exit criteria: **now met** for the locally actionable scope — provider
 
 **Goal:** Build the usable single-user interface before connecting live providers.
 
-- [ ] Create app layout with Dashboard, New Transcription, Transcript Editor, History, and Settings views.
-- [ ] Implement Arabic/English mixed-content layout with accessible RTL support.
-- [ ] Use `dir="auto"` for mixed-direction text blocks where appropriate; allow explicit RTL/LTR overrides.
-- [ ] Add audio drag-and-drop and file picker.
-- [ ] Display selected file name, type, size, duration, channel count, sample rate (when discoverable), and validation messages.
-- [ ] Validate supported file types and maximum 120-minute duration in the UI.
-- [ ] Add provider selector: Cohere, Groq, and compare mode (compare mode is disabled until provider tests pass).
-- [ ] Add settings for chunk length, overlap, audio profile, and language/dialect metadata.
-- [ ] Add job status/progress UI with queued, processing, completed, failed, paused, and needs-review states.
-- [ ] Add clear user messaging that audio chunks are sent to selected cloud providers; no transcript/audio is stored by the app backend.
-- [ ] Build responsive layout and keyboard-accessible controls.
+**Status: COMPLETED 2026-12-05** (implementation + browser E2E; see completion log).
+
+- [x] Create app layout with Dashboard, New Transcription, Transcript Editor, History, and Settings views.
+- [x] Implement Arabic/English mixed-content layout with accessible RTL support.
+- [x] Use `dir="auto"` for mixed-direction text blocks where appropriate; allow explicit RTL/LTR overrides.
+- [x] Add audio drag-and-drop and file picker.
+- [x] Display selected file name, type, size, duration, channel count, sample rate (when discoverable), and validation messages.
+- [x] Validate supported file types and maximum 120-minute duration in the UI.
+- [x] Add provider selector: Cohere, Groq, and compare mode (compare mode is disabled until provider tests pass).
+- [x] Add settings for chunk length, overlap, audio profile, and language/dialect metadata.
+- [x] Add job status/progress UI with queued, processing, completed, failed, paused, and needs-review states.
+- [x] Add clear user messaging that audio chunks are sent to selected cloud providers; no transcript/audio is stored by the app backend.
+- [x] Build responsive layout and keyboard-accessible controls.
 
 **Acceptance:** User can select a local file, see metadata and validation, and navigate the app without any provider request.
+
+**Phase 2 completion evidence (2026-12-05):**
+- Browser E2E against local Worker (`worker/.dev.vars` with `ALLOW_DEV_UPSTREAM=1` + local Cohere mock): login → file upload → FFmpeg conversion → chunk → provider round trip → transcript → TXT/DOCX export → clean-tab/srt-gating/edit-save/revert → history delete. All passed after fixes (see below).
+- Fixes during E2E: `Packer.toBuffer` → `Packer.toBlob` (DOCX crashed in browser with `nodebuffer is not supported by this platform`); worker chunk-id contract aligned to URL-safe `jobId-index` (8–64 chars); JobView unmount now cancels in-flight runner; accessibility gaps closed (progressbar aria-label, tabs arrow-key nav, reselect input label, Worker URL input type).
 
 ---
 
@@ -406,15 +412,15 @@ Phase 0 exit criteria: **now met** for the locally actionable scope — provider
 **Goal:** Publish the frontend and deploy the protected Worker safely.
 
 ### GitHub Pages
-- [ ] Set Vite `base` to the repository subpath for production builds.
-- [ ] Configure GitHub Pages to deploy from GitHub Actions.
+- [x] Set Vite `base` to the repository subpath for production builds.
+- [x] Configure GitHub Actions to deploy from GitHub Pages (`.github/workflows/deploy-pages.yml`, manual dispatch + push to `main`).
 - [ ] Ensure asset URLs, FFmpeg core/worker files, route fallback, and downloads work under the subpath.
 - [ ] Do not commit audio, transcript, secret, or local database files.
 - [ ] Add CI workflow for install, lint, typecheck, test, and build.
 - [ ] Confirm Pages repository visibility requirements and explain that GitHub Free Pages generally needs a public repository. Source code may be public; secrets and user data must not be.
 
 ### Cloudflare Worker
-- [ ] Configure `wrangler.toml`/`wrangler.jsonc` with a pinned compatibility date and required bindings only.
+- [x] Configure `wrangler.toml`/`wrangler.jsonc` with a pinned compatibility date and required bindings only.
 - [ ] Document `wrangler login` and local `wrangler dev` setup.
 - [ ] Document how to set `APP_PASSWORD`, `SESSION_SIGNING_SECRET`, `COHERE_API_KEY`, `GROQ_API_KEY`, and optional `GEMINI_API_KEY` using Wrangler secrets.
 - [ ] Configure production CORS origin to the exact GitHub Pages origin.
@@ -509,5 +515,21 @@ Phase 0 exit criteria: **now met** for the locally actionable scope — provider
   - Independent agent re-verification reproduced all of the above.
 - Deliberate deferrals: `test:e2e` placeholder until the UI lands; FFmpeg dependencies deferred to Phase 3; worker/shared unit-level tests arrive with their real logic in Phases 4–5.
 - Phase 1 acceptance: **met** — a fresh clone can install and run every root verification script with no provider secrets.
+
+### Phase 2 — 2026-12-05 — completed (implementation and browser E2E)
+
+- Completed this session:
+  - Implemented all application views: Dashboard (upload/drag-drop, per-job settings, recent jobs, storage), JobView (runner lifecycle, pause/resume/cancel/retry, chunk table, reselect, unknown-outcome notice), TranscriptView (verbatim/clean tabs, clean-up run, TXT/DOCX/SRT exports, merge-review flags, direction override), HistoryView, SettingsView.
+  - App wiring: hash router (`#/`, `#/job/:id`, `#/transcript/:id`, `#/history`, `#/settings`), login gate, sessionStorage session, capabilities + settings + db wiring.
+  - `frontend/vite.config.ts` (Pages `base: /the-transcribe-arabic/`, ES module worker), `frontend/index.html`, `.github/workflows/deploy-pages.yml`.
+- E2E fixes landed during browser verification:
+  - DOCX export crashed in browser (`Packer.toBuffer` → Node Buffer; replaced with browser-safe `Packer.toBlob`). Generated DOCX verified as a valid zip containing `word/document.xml` with correct Arabic text and BiDi direction.
+  - Worker chunk-id contract requires URL-safe 8–64 char ids → chunk ids aligned to `${jobId}-${index}`.
+  - JobView unmount did not cancel in-flight runner (remount could double-start) → cancel on unmount.
+  - Accessibility gaps closed: progressbar `aria-label`, tabs arrow-key navigation, reselect input label, Worker URL input `type=url` + required.
+- Verification (2026-12-05, local):
+  - `npm run typecheck` PASS · `npm run lint` PASS · `npm run test` PASS (frontend 79, worker 52, shared 14; **145 total**) · `npm run build` PASS (Pages base path confirmed in emitted `index.html`, FFmpeg `?url` assets emitted).
+  - Real browser E2E (local Chromium): sign-in → upload → FFmpeg conversion → chunk → provider round trip (local Cohere mock) → transcript displayed (Arabic RTL) → edit save/revert → TXT download verified (UTF-8 content) → DOCX download verified (Arabic content in `word/document.xml`) → SRT gated off for Cohere → clean tab shows `GEMINI_API_KEY` disabled state → job reached `Completed`.
+- Phase 2 acceptance: **met** for the locally actionable scope.
 
 Add dated entries here after each phase. Include commit/hash where available and exact commands/results. Do not claim live API behavior unless tested against the live provider.

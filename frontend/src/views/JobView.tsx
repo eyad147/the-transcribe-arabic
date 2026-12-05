@@ -1,0 +1,446 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+import type { ApiClient } from '../lib/api/client';
+import type { AppDatabase } from '../lib/db/database';
+import type { FfmpegService, FfmpegState } from '../lib/audio/ffmpeg';
+import {
+  JobValidationError,
+  MissingSourceError,
+  deleteJob,
+  startJob,
+} from '../lib/jobs/controller';
+import { resetFailedChunks, type TranscriptionRunner } from '../lib/jobs/runner';
+import type { ChunkRecord, TranscriptRecord, TranscriptionJob } from '../lib/jobs/types';
+import { formatDuration } from '../lib/audio/metadata';
+import { formatBytes, formatDateTime } from '../lib/format';
+import { ChunkStatusBadge, JobStatusBadge, Notice, ProgressBar } from '../components/ui';
+
+export interface JobViewProps {
+  db: AppDatabase;
+  api: ApiClient;
+  ffmpeg: FfmpegService;
+  jobId: string;
+  onOpenTranscript: (jobId: string) => void;
+  onBack: () => void;
+  onDeleted: () => void;
+}
+
+interface ConversionProgress {
+  chunkIndex: number;
+  ratio: number | null;
+  overallRatio: number;
+}
+
+const FFMPEG_LABELS: Record<FfmpegState, string> = {
+  idle: 'Waiting for the audio engine',
+  loading: 'Loading the audio engine (FFmpeg, local)…',
+  ready: 'Audio engine ready',
+  error: 'Audio engine failed to load',
+};
+
+export function JobView({
+  db,
+  api,
+  ffmpeg,
+  jobId,
+  onOpenTranscript,
+  onBack,
+  onDeleted,
+}: JobViewProps) {
+  const [job, setJob] = useState<TranscriptionJob | null>(null);
+  const [chunks, setChunks] = useState<ChunkRecord[]>([]);
+  const [transcript, setTranscript] = useState<TranscriptRecord | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [running, setRunning] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [needsSource, setNeedsSource] = useState(false);
+  const [ffmpegState, setFfmpegState] = useState<FfmpegState>(ffmpeg.getState());
+  const [conversion, setConversion] = useState<ConversionProgress | null>(null);
+  const [logLine, setLogLine] = useState<string | null>(null);
+  const [busyAction, setBusyAction] = useState<string | null>(null);
+
+  const runnerRef = useRef<TranscriptionRunner | null>(null);
+  const autoStartedRef = useRef(false);
+  const reselectRef = useRef<HTMLInputElement | null>(null);
+  const runningRef = useRef(false);
+
+  const load = useCallback(async () => {
+    const [loadedJob, loadedChunks, loadedTranscript] = await Promise.all([
+      db.getJob(jobId),
+      db.listChunks(jobId),
+      db.getTranscript(jobId),
+    ]);
+    setJob(loadedJob ?? null);
+    setChunks(loadedChunks);
+    setTranscript(loadedTranscript ?? null);
+    setLoading(false);
+  }, [db, jobId]);
+
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+  const begin = useCallback(
+    async (file?: File) => {
+      if (runningRef.current) return;
+      runningRef.current = true;
+      setRunning(true);
+      setError(null);
+      setNeedsSource(false);
+      setFfmpegState(ffmpeg.getState());
+      try {
+        const handle = await startJob({
+          db,
+          client: api,
+          ffmpeg,
+          jobId,
+          ...(file ? { file } : {}),
+          onUpdate: (nextJob, nextChunks) => {
+            setJob(nextJob);
+            setChunks(nextChunks);
+          },
+          onProgress: setConversion,
+          onFfmpegState: (state, message) => {
+            setFfmpegState(state);
+            if (state === 'error' && message) setError(message);
+          },
+          onRunner: (runner) => {
+            runnerRef.current = runner;
+          },
+        });
+        setJob(handle.job);
+        await handle.done;
+      } catch (caught) {
+        if (caught instanceof MissingSourceError) {
+          setNeedsSource(true);
+          setError(caught.message);
+        } else {
+          setError(
+            caught instanceof JobValidationError || caught instanceof Error
+              ? caught.message
+              : 'The job could not run.',
+          );
+        }
+      } finally {
+        runningRef.current = false;
+        runnerRef.current = null;
+        setRunning(false);
+        setConversion(null);
+        await load();
+      }
+    },
+    [api, db, ffmpeg, jobId, load],
+  );
+
+  // A queued job (just created) and an interrupted processing job resume
+  // automatically. Paused and cancelled jobs wait for the user.
+  useEffect(() => {
+    if (loading || autoStartedRef.current || !job) return;
+    if (job.status !== 'queued' && job.status !== 'processing') return;
+    autoStartedRef.current = true;
+    void begin();
+  }, [begin, job, loading]);
+
+  useEffect(() => ffmpeg.onLog((line) => setLogLine(line)), [ffmpeg]);
+
+  // Navigating away must not leave an invisible runner behind: a remount
+  // would auto-start a second runner for the same job and duplicate requests.
+  useEffect(
+    () => () => {
+      runnerRef.current?.cancel();
+      runnerRef.current = null;
+    },
+    [],
+  );
+
+  const pause = () => {
+    runnerRef.current?.pause();
+    setJob((current) => (current ? { ...current, status: 'paused' } : current));
+  };
+
+  const resume = () => {
+    if (runningRef.current && runnerRef.current) {
+      runnerRef.current.resume();
+    } else {
+      autoStartedRef.current = true;
+      void begin();
+    }
+  };
+
+  const cancel = async () => {
+    runnerRef.current?.cancel();
+    setBusyAction('cancel');
+    try {
+      await load();
+    } finally {
+      setBusyAction(null);
+    }
+  };
+
+  const retryFailed = async () => {
+    setBusyAction('retry');
+    setError(null);
+    try {
+      await resetFailedChunks(db, jobId);
+      autoStartedRef.current = true;
+      await begin();
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : 'Could not retry the failed chunks.');
+    } finally {
+      setBusyAction(null);
+    }
+  };
+
+  const remove = async () => {
+    if (!window.confirm('Delete this job and all of its local transcripts? This cannot be undone.')) {
+      return;
+    }
+    runnerRef.current?.cancel();
+    setBusyAction('delete');
+    try {
+      await deleteJob(db, jobId);
+      onDeleted();
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : 'Could not delete the job.');
+    } finally {
+      setBusyAction(null);
+    }
+  };
+
+  const reselect = async (candidate: File | null | undefined) => {
+    if (!candidate) return;
+    if (runningRef.current) return;
+    autoStartedRef.current = true;
+    await begin(candidate);
+  };
+
+  if (loading) {
+    return <p className="muted">Loading job…</p>;
+  }
+
+  if (!job) {
+    return (
+      <div className="card">
+        <p>This job no longer exists.</p>
+        <button className="btn" type="button" onClick={onBack}>
+          Back to dashboard
+        </button>
+      </div>
+    );
+  }
+
+  const completed = chunks.filter((chunk) => chunk.status === 'completed').length;
+  const failed = chunks.filter((chunk) => chunk.status === 'failed' || chunk.status === 'unknown').length;
+  const unknown = chunks.filter((chunk) => chunk.unknownOutcome).length;
+  const progress = chunks.length > 0 ? completed / chunks.length : 0;
+  const activeChunk = chunks.find((chunk) => chunk.status === 'processing');
+  const isPaused = job.status === 'paused';
+  const isFinished = job.status === 'completed' || job.status === 'needs-review';
+  const canOpenTranscript = Boolean(transcript?.verbatim);
+
+  return (
+    <div className="page-grid" dir="auto">
+      <div className="row">
+        <button className="btn btn-ghost btn-sm" type="button" onClick={onBack}>
+          ← Dashboard
+        </button>
+        <span className="spacer" />
+        <button
+          className="btn btn-danger btn-sm"
+          type="button"
+          onClick={() => void remove()}
+          disabled={busyAction === 'delete'}
+        >
+          Delete job
+        </button>
+      </div>
+
+      <section className="card">
+        <div className="card-head">
+          <div>
+            <h2 style={{ overflowWrap: 'anywhere' }}>{job.source.name}</h2>
+            <p className="muted small">
+              {formatBytes(job.source.size)} · {formatDuration(job.source.durationSeconds)} ·{' '}
+              {formatDuration(job.settings.chunkSeconds)} chunks with {job.settings.overlapSeconds}s
+              overlap · created {formatDateTime(job.createdAt)}
+            </p>
+          </div>
+          <JobStatusBadge status={job.status} />
+        </div>
+
+        <div className="stack">
+          <div>
+            <div className="row small muted" style={{ marginBottom: '0.3rem' }}>
+              <span>
+                {completed} / {chunks.length} chunks completed
+                {failed > 0 ? ` · ${failed} need attention` : ''}
+              </span>
+              <span className="spacer" />
+              <span>{Math.round(progress * 100)}%</span>
+            </div>
+            <ProgressBar value={progress} unknown={running && activeChunk !== undefined && progress === 0} />
+          </div>
+
+          {running ? (
+            <p className="muted small">
+              {conversion && conversion.ratio !== null
+                ? `Converting chunk ${conversion.chunkIndex + 1}… ${Math.round(conversion.ratio * 100)}%`
+                : FFMPEG_LABELS[ffmpegState]}
+              {logLine ? ` · ${logLine.slice(0, 140)}` : ''}
+            </p>
+          ) : null}
+
+          {error ? <Notice tone={needsSource ? 'warning' : 'error'}>{error}</Notice> : null}
+
+          {unknown > 0 ? (
+            <Notice tone="warning">
+              {unknown} chunk{unknown === 1 ? '' : 's'} may have been processed by the provider before
+              the connection dropped. Retrying could send the same audio twice. Inspect the result (or
+              your provider dashboard) before using “Retry failed chunks”.
+            </Notice>
+          ) : null}
+
+          {needsSource ? (
+            <div className="row">
+              <p className="small" style={{ margin: 0 }}>
+                The original recording is not stored. Reselect the same file to continue — the
+                fingerprint is verified before any request is sent.
+              </p>
+              <input
+                ref={reselectRef}
+                type="file"
+                aria-label="Reselect the original recording"
+                accept="audio/*,video/*,.m4a,.mp3,.wav,.flac,.ogg,.mp4,.webm"
+                style={{ display: 'none' }}
+                onChange={(event) => void reselect(event.target.files?.item(0))}
+              />
+              <button className="btn" type="button" onClick={() => reselectRef.current?.click()}>
+                Reselect file
+              </button>
+            </div>
+          ) : null}
+
+          <div className="row">
+            {running ? (
+              <>
+                {isPaused ? (
+                  <button className="btn btn-primary" type="button" onClick={resume}>
+                    Resume
+                  </button>
+                ) : (
+                  <button className="btn" type="button" onClick={pause}>
+                    Pause
+                  </button>
+                )}
+                <button className="btn btn-danger" type="button" onClick={() => void cancel()}>
+                  Cancel
+                </button>
+              </>
+            ) : (
+              <>
+                {isPaused || job.status === 'cancelled' || job.status === 'failed' ? (
+                  <button className="btn btn-primary" type="button" onClick={resume} disabled={needsSource}>
+                    {isPaused ? 'Resume job' : 'Continue job'}
+                  </button>
+                ) : null}
+                {failed > 0 ? (
+                  <button
+                    className="btn"
+                    type="button"
+                    onClick={() => void retryFailed()}
+                    disabled={busyAction === 'retry' || needsSource}
+                  >
+                    {busyAction === 'retry' ? 'Retrying…' : 'Retry failed chunks'}
+                  </button>
+                ) : null}
+                {isFinished && canOpenTranscript ? (
+                  <button className="btn btn-primary" type="button" onClick={() => onOpenTranscript(jobId)}>
+                    Open transcript
+                  </button>
+                ) : null}
+              </>
+            )}
+          </div>
+
+          {isFinished && job.reviewChunks > 0 ? (
+            <Notice tone="warning">
+              {job.reviewChunks} chunk join{job.reviewChunks === 1 ? '' : 's'} need review. Both spans
+              were kept — check the flagged joins in the editor before exporting.
+            </Notice>
+          ) : null}
+        </div>
+      </section>
+
+      <section className="card">
+        <div className="card-head">
+          <h2>Chunks</h2>
+          <span className="muted small">
+            Processed sequentially. Each completed chunk is saved before the next starts.
+          </span>
+        </div>
+        {chunks.length === 0 ? (
+          <p className="muted">No chunks planned.</p>
+        ) : (
+          <div style={{ overflowX: 'auto' }}>
+            <table>
+              <thead>
+                <tr>
+                  <th>#</th>
+                  <th>Audio range</th>
+                  <th>Status</th>
+                  <th>Attempts</th>
+                  <th>Detail</th>
+                </tr>
+              </thead>
+              <tbody>
+                {chunks.map((chunk) => (
+                  <tr key={chunk.id}>
+                    <td>{chunk.index + 1}</td>
+                    <td className="muted small">
+                      {formatDuration(chunk.start)} – {formatDuration(chunk.end)}
+                    </td>
+                    <td>
+                      <ChunkStatusBadge status={chunk.status} />
+                    </td>
+                    <td>{chunk.attempts}</td>
+                    <td className="small">
+                      {chunk.error ? (
+                        <span style={{ color: 'var(--danger)' }}>{chunk.error.message}</span>
+                      ) : chunk.text ? (
+                        <span className="muted">
+                          {chunk.text.length} chars
+                          {chunk.segments?.length ? ` · ${chunk.segments.length} segments` : ''}
+                        </span>
+                      ) : (
+                        <span className="muted">—</span>
+                      )}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </section>
+
+      {transcript ? (
+        <section className="card">
+          <div className="card-head">
+            <h2>Transcript</h2>
+            <span className="muted small">
+              Verbatim: {transcript.verbatim.length.toLocaleString()} chars
+              {transcript.clean ? ' · clean version available' : ''}
+            </span>
+          </div>
+          <p className="transcript" dir="auto" style={{ maxHeight: '16rem', overflow: 'auto' }}>
+            {transcript.editedVerbatim ?? transcript.verbatim}
+          </p>
+          <div className="row">
+            <button className="btn btn-primary" type="button" onClick={() => onOpenTranscript(jobId)}>
+              Open editor and exports
+            </button>
+          </div>
+        </section>
+      ) : null}
+    </div>
+  );
+}

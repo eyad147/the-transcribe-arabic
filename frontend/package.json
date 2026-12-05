@@ -12,6 +12,9 @@
   },
   "dependencies": {
     "@alt/shared": "0.0.0",
+    "@ffmpeg/core": "^0.12.10",
+    "@ffmpeg/ffmpeg": "^0.12.15",
+    "docx": "^9.16.2",
     "react": "19.3.1",
     "react-dom": "19.3.1"
   },
@@ -20,8 +23,9 @@
     "@types/react": "19.3.3",
     "@types/react-dom": "19.3.0",
     "@vitejs/plugin-react": "6.3.1",
+    "fake-indexeddb": "^6.2.9",
     "typescript": "5.9.3",
     "vite": "8.4.1",
-    "vitest": "5.1.2"
+    "vitest": "^5.1.2"
   }
 }
