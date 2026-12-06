@@ -84,7 +84,10 @@ describe('routing and CORS', () => {
   });
 
   it('rejects wrong methods with Allow', async () => {
-    const response = await handleRequest(new Request(`${BASE}/api/health`, { method: 'POST' }), ENV);
+    const response = await handleRequest(
+      new Request(`${BASE}/api/health`, { method: 'POST' }),
+      ENV,
+    );
     expect(response.status).toBe(405);
     expect(response.headers.get('allow')).toBe('GET');
   });
@@ -133,7 +136,9 @@ describe('authentication', () => {
     expect(missing.status).toBe(401);
 
     const invalid = await handleRequest(
-      new Request(`${BASE}/api/capabilities`, { headers: { authorization: 'Bearer not-a-real-token' } }),
+      new Request(`${BASE}/api/capabilities`, {
+        headers: { authorization: 'Bearer not-a-real-token' },
+      }),
       ENV,
     );
     expect(invalid.status).toBe(401);
@@ -179,10 +184,9 @@ describe('authentication', () => {
   });
 
   it('fails closed when auth is not configured', async () => {
-    const response = await handleRequest(
-      jsonRequest('/api/auth/session', { password: 'x' }),
-      { SESSION_SIGNING_SECRET: 's' },
-    );
+    const response = await handleRequest(jsonRequest('/api/auth/session', { password: 'x' }), {
+      SESSION_SIGNING_SECRET: 's',
+    });
     expect(response.status).toBe(503);
   });
 
@@ -229,6 +233,37 @@ describe('transcription route', () => {
     expect(fetchImpl).not.toHaveBeenCalled();
   });
 
+  it('rejects an empty audio body with empty_body before calling upstream', async () => {
+    const token = await login();
+    const fetchImpl = vi.fn();
+    const stream = new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.close();
+      },
+    });
+    const request = new Request(`${BASE}/api/transcribe/cohere`, {
+      method: 'POST',
+      headers: {
+        authorization: `Bearer ${token}`,
+        'content-type': 'audio/mpeg',
+        'x-job-id': 'job_0123456789abcdef',
+        'x-chunk-id': 'chunk_0123456789abcdef',
+        'x-idempotency-key': 'attempt_0123456789abcdef',
+        'x-audio-filename': 'chunk-0001.mp3',
+      },
+      body: stream,
+      duplex: 'half',
+    } as RequestInit);
+
+    const response = await handleRequest(request, ENV, {
+      fetchImpl: fetchImpl as unknown as typeof fetch,
+    });
+    expect(response.status).toBe(400);
+    const body = (await response.json()) as ApiErrorResponse;
+    expect(body.error.code).toBe('empty_body');
+    expect(fetchImpl).not.toHaveBeenCalled();
+  });
+
   it('requires a configured provider key', async () => {
     const token = await login();
     const response = await handleRequest(
@@ -251,7 +286,9 @@ describe('transcription route', () => {
       capturedHeaders = (init?.headers ?? {}) as Record<string, string>;
       capturedBody = await readBodyText(init ?? {});
       expect(init?.headers).toBeTruthy();
-      expect((init?.headers as Record<string, string>).authorization).toBe('Bearer test-cohere-key');
+      expect((init?.headers as Record<string, string>).authorization).toBe(
+        'Bearer test-cohere-key',
+      );
       return new Response(JSON.stringify({ text: 'مرحبا بكم في المحاضرة' }), { status: 200 });
     });
 
@@ -304,7 +341,9 @@ describe('transcription route', () => {
   it('maps upstream failures to safe stable codes', async () => {
     const token = await login();
     const rateLimited = await handleRequest(audioRequest(token), ENV, {
-      fetchImpl: vi.fn(async () => new Response('nope', { status: 429, headers: { 'retry-after': '9' } })) as unknown as typeof fetch,
+      fetchImpl: vi.fn(
+        async () => new Response('nope', { status: 429, headers: { 'retry-after': '9' } }),
+      ) as unknown as typeof fetch,
     });
     expect(rateLimited.status).toBe(429);
     expect(rateLimited.headers.get('retry-after')).toBe('9');
@@ -349,13 +388,47 @@ describe('transcription route', () => {
     expect(body.meta.requestBytes).toBe(AUDIO.byteLength);
   });
 
+  it('does not fall back to a fixed-length body on upstream 413 responses', async () => {
+    const token = await login();
+    const fetchImpl = vi.fn(
+      async () => new Response('too large', { status: 413 }),
+    ) as unknown as typeof fetch;
+
+    const response = await handleRequest(audioRequest(token), ENV, {
+      fetchImpl,
+    });
+    expect(response.status).toBe(413);
+    const body = (await response.json()) as ApiErrorResponse;
+    expect(body.error.code).toBe('audio_too_large');
+    expect(fetchImpl).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not fall back to a fixed-length body on upstream 500 responses', async () => {
+    const token = await login();
+    const fetchImpl = vi.fn(
+      async () => new Response('upstream failure', { status: 500 }),
+    ) as unknown as typeof fetch;
+
+    const response = await handleRequest(audioRequest(token), ENV, {
+      fetchImpl,
+    });
+    expect(response.status).toBe(503);
+    const body = (await response.json()) as ApiErrorResponse;
+    expect(body.error.code).toBe('provider_unavailable');
+    expect(fetchImpl).toHaveBeenCalledTimes(1);
+  });
+
   it('rejects upstream responses without text', async () => {
     const token = await login();
     const response = await handleRequest(audioRequest(token), ENV, {
-      fetchImpl: vi.fn(async () => new Response(JSON.stringify({ result: 'x' }), { status: 200 })) as unknown as typeof fetch,
+      fetchImpl: vi.fn(
+        async () => new Response(JSON.stringify({ result: 'x' }), { status: 200 }),
+      ) as unknown as typeof fetch,
     });
     expect(response.status).toBe(502);
-    expect(((await response.json()) as ApiErrorResponse).error.code).toBe('provider_invalid_response');
+    expect(((await response.json()) as ApiErrorResponse).error.code).toBe(
+      'provider_invalid_response',
+    );
   });
 });
 
@@ -390,13 +463,19 @@ describe('clean-up route', () => {
         apiKey: (init?.headers as Record<string, string>)['x-goog-api-key'],
       };
       return new Response(
-        JSON.stringify({ candidates: [{ content: { parts: [{ text: 'نص منظف.' }] }, finishReason: 'STOP' }] }),
+        JSON.stringify({
+          candidates: [{ content: { parts: [{ text: 'نص منظف.' }] }, finishReason: 'STOP' }],
+        }),
         { status: 200 },
       );
     });
 
     const response = await handleRequest(
-      jsonRequest('/api/clean', { text: 'نص المحاضرة '.repeat(10), dialect: 'Egyptian' }, { authorization: `Bearer ${token}` }),
+      jsonRequest(
+        '/api/clean',
+        { text: 'نص المحاضرة '.repeat(10), dialect: 'Egyptian' },
+        { authorization: `Bearer ${token}` },
+      ),
       ENV,
       { cleanFetchImpl: fetchImpl as unknown as typeof fetch },
     );
@@ -405,7 +484,14 @@ describe('clean-up route', () => {
     expect(body.text).toBe('نص منظف.');
     expect(body.meta.truncated).toBe(false);
     expect(sent).not.toBeNull();
-    const request = sent as unknown as { url: string; body: { systemInstruction: { parts: Array<{ text: string }> }; contents: Array<{ parts: Array<{ text: string }> }> }; apiKey: string };
+    const request = sent as unknown as {
+      url: string;
+      body: {
+        systemInstruction: { parts: Array<{ text: string }> };
+        contents: Array<{ parts: Array<{ text: string }> }>;
+      };
+      apiKey: string;
+    };
     expect(request.url).toContain('gemini-3.5-flash-lite:generateContent');
     expect(request.apiKey).toBe('test-gemini-key');
     expect(request.body.systemInstruction.parts[0]?.text).toContain('Never summarize');
@@ -418,11 +504,14 @@ describe('clean-up route', () => {
       jsonRequest('/api/clean', { text: 'ن'.repeat(60) }, { authorization: `Bearer ${token}` }),
       ENV,
       {
-        cleanFetchImpl: vi.fn(async () =>
-          new Response(
-            JSON.stringify({ candidates: [{ content: { parts: [{ text: 'نص' }] }, finishReason: 'MAX_TOKENS' }] }),
-            { status: 200 },
-          ),
+        cleanFetchImpl: vi.fn(
+          async () =>
+            new Response(
+              JSON.stringify({
+                candidates: [{ content: { parts: [{ text: 'نص' }] }, finishReason: 'MAX_TOKENS' }],
+              }),
+              { status: 200 },
+            ),
         ) as unknown as typeof fetch,
       },
     );
@@ -432,12 +521,68 @@ describe('clean-up route', () => {
       jsonRequest('/api/clean', { text: 'ن'.repeat(60) }, { authorization: `Bearer ${token}` }),
       ENV,
       {
-        cleanFetchImpl: vi.fn(async () =>
-          new Response(JSON.stringify({ promptFeedback: { blockReason: 'SAFETY' } }), { status: 200 }),
+        cleanFetchImpl: vi.fn(
+          async () =>
+            new Response(JSON.stringify({ promptFeedback: { blockReason: 'SAFETY' } }), {
+              status: 200,
+            }),
         ) as unknown as typeof fetch,
       },
     );
     expect(blocked.status).toBe(422);
     expect(((await blocked.json()) as ApiErrorResponse).error.code).toBe('cleanup_blocked');
+  });
+});
+
+describe('oversized streamed audio', () => {
+  it('rejects actual body bytes above the limit without trusting Content-Length', async () => {
+    const token = await login();
+    const fetchImpl = vi.fn(async (_url: string | URL, init?: RequestInit) => {
+      // Consume the request body like a real provider so the byte limiter runs.
+      if (init?.body instanceof ReadableStream) {
+        await new Response(init.body as ReadableStream<Uint8Array>)
+          .arrayBuffer()
+          .catch(() => new ArrayBuffer(0));
+      }
+      return new Response('{"text":"ok"}', { status: 200 });
+    });
+    const stream = new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.enqueue(new Uint8Array(24_000_001));
+        controller.close();
+      },
+    });
+    const request = new Request(`${BASE}/api/transcribe/cohere`, {
+      method: 'POST',
+      headers: {
+        authorization: `Bearer ${token}`,
+        'content-type': 'audio/mpeg',
+        'x-job-id': 'job_0123456789abcdef',
+        'x-chunk-id': 'chunk_0123456789abcdef',
+        'x-idempotency-key': 'attempt_0123456789abcdef',
+        'x-audio-filename': 'chunk-0001.mp3',
+      },
+      body: stream,
+      duplex: 'half',
+    } as RequestInit);
+
+    const response = await handleRequest(request, ENV, {
+      fetchImpl: fetchImpl as unknown as typeof fetch,
+    });
+    expect(response.status).toBe(413);
+    expect(((await response.json()) as ApiErrorResponse).error.code).toBe('audio_too_large');
+  });
+
+  it('rejects non-integer Content-Length before reading upstream', async () => {
+    const token = await login();
+    const fetchImpl = vi.fn();
+    const response = await handleRequest(
+      audioRequest(token, '/api/transcribe/cohere', { 'content-length': 'not-a-number' }),
+      ENV,
+      { fetchImpl: fetchImpl as unknown as typeof fetch },
+    );
+    expect(response.status).toBe(400);
+    expect(((await response.json()) as ApiErrorResponse).error.code).toBe('content_length_invalid');
+    expect(fetchImpl).not.toHaveBeenCalled();
   });
 });

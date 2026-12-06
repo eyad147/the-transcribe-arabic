@@ -27,7 +27,8 @@ describe('API client', () => {
     ) as unknown as typeof fetch;
     const result = await client(fetchImpl).login('secret');
     expect(result.token).toBe('abc');
-    const init = (fetchImpl as unknown as { mock: { calls: Array<[string, RequestInit]> } }).mock.calls[0];
+    const init = (fetchImpl as unknown as { mock: { calls: Array<[string, RequestInit]> } }).mock
+      .calls[0];
     expect(init?.[0]).toBe('https://worker.test/api/auth/session');
     expect(JSON.parse(String(init?.[1].body))).toEqual({ password: 'secret' });
     expect((init?.[1].headers as Record<string, string>).authorization).toBeUndefined();
@@ -55,7 +56,8 @@ describe('API client', () => {
       language: 'ar',
     });
     expect(result.text).toBe('نص');
-    const init = (fetchImpl as unknown as { mock: { calls: Array<[string, RequestInit]> } }).mock.calls[0];
+    const init = (fetchImpl as unknown as { mock: { calls: Array<[string, RequestInit]> } }).mock
+      .calls[0];
     const headers = new Headers(init?.[1].headers);
     expect(init?.[0]).toBe('https://worker.test/api/transcribe/cohere');
     expect(headers.get('authorization')).toBe('Bearer token-value-1234567890');
@@ -72,7 +74,12 @@ describe('API client', () => {
       jsonResponse(
         {
           ok: false,
-          error: { code: 'provider_rate_limited', message: 'slow down', retryAfterSeconds: 7, requestId: 'req_9' },
+          error: {
+            code: 'provider_rate_limited',
+            message: 'slow down',
+            retryAfterSeconds: 7,
+            requestId: 'req_9',
+          },
         },
         429,
       ),
@@ -100,7 +107,11 @@ describe('API client', () => {
     const onUnauthorized = vi.fn();
     const api = new ApiClient({
       baseUrl: 'https://worker.test',
-      fetchImpl: (async () => jsonResponse({ ok: false, error: { code: 'unauthorized' } }, 401)) as unknown as typeof fetch,
+      fetchImpl: (async () =>
+        jsonResponse(
+          { ok: false, error: { code: 'unauthorized' } },
+          401,
+        )) as unknown as typeof fetch,
       getToken: () => 'token-value-1234567890',
       onUnauthorized,
     });
@@ -134,7 +145,10 @@ describe('API client', () => {
       await new Promise<never>((_resolve, reject) => {
         const signal = init?.signal;
         if (signal?.aborted) reject(new DOMException('aborted', 'AbortError'));
-        else signal?.addEventListener('abort', () => reject(new DOMException('aborted', 'AbortError')));
+        else
+          signal?.addEventListener('abort', () =>
+            reject(new DOMException('aborted', 'AbortError')),
+          );
       });
       throw new Error('unreachable');
     }) as unknown as typeof fetch;
@@ -186,9 +200,16 @@ describe('API client', () => {
         requestId: 'req_2',
       }),
     ) as unknown as typeof fetch;
-    const result = await client(fetchImpl).clean({ text: 'نص طويل بما يكفي للتنظيف', context: 'سابق' });
+    const result = await client(fetchImpl).clean({
+      text: 'نص طويل بما يكفي للتنظيف',
+      context: 'سابق',
+    });
     expect(result.text).toBe('نظيف');
-    const init = (fetchImpl as unknown as { mock: { calls: Array<[string, RequestInit]> } }).mock.calls[0];
-    expect(JSON.parse(String(init?.[1].body))).toEqual({ text: 'نص طويل بما يكفي للتنظيف', context: 'سابق' });
+    const init = (fetchImpl as unknown as { mock: { calls: Array<[string, RequestInit]> } }).mock
+      .calls[0];
+    expect(JSON.parse(String(init?.[1].body))).toEqual({
+      text: 'نص طويل بما يكفي للتنظيف',
+      context: 'سابق',
+    });
   });
 });

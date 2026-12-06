@@ -30,7 +30,10 @@ function bytesToBase64Url(bytes: Uint8Array): string {
 
 function base64UrlToBytes(value: string): Uint8Array | null {
   if (!/^[A-Za-z0-9_-]*$/.test(value)) return null;
-  const padded = value.replace(/-/g, '+').replace(/_/g, '/').padEnd(Math.ceil(value.length / 4) * 4, '=');
+  const padded = value
+    .replace(/-/g, '+')
+    .replace(/_/g, '/')
+    .padEnd(Math.ceil(value.length / 4) * 4, '=');
   try {
     const binary = atob(padded);
     const bytes = new Uint8Array(binary.length);
@@ -95,7 +98,9 @@ export async function createSessionToken(
   const encodedPayload = bytesToBase64Url(encoder.encode(JSON.stringify(payload)));
   const signingInput = `${TOKEN_VERSION}.${encodedPayload}`;
   const key = await hmacKey(secret);
-  const signature = new Uint8Array(await crypto.subtle.sign('HMAC', key, encoder.encode(signingInput)));
+  const signature = new Uint8Array(
+    await crypto.subtle.sign('HMAC', key, encoder.encode(signingInput)),
+  );
   return {
     token: `${signingInput}.${bytesToBase64Url(signature)}`,
     expiresAt: payload.exp * 1000,

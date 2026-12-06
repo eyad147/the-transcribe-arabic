@@ -11,17 +11,19 @@
   "scripts": {
     "dev": "npm run dev --workspace frontend",
     "build": "npm run build --workspace frontend",
-    "typecheck": "npm run typecheck --workspace frontend && npm run typecheck --workspace worker && npm run typecheck --workspace shared",
+    "typecheck": "npm run typecheck --workspace frontend && npm run typecheck --workspace worker && npm run typecheck --workspace shared && npm run typecheck:e2e",
+    "typecheck:e2e": "tsc --noEmit -p tsconfig.e2e.json",
     "lint": "eslint .",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "test": "npm run test --workspaces --if-present",
-    "test:e2e": "echo \"test:e2e: no e2e suite configured yet\"",
+    "test:e2e": "playwright test",
     "worker:dev": "npm run dev --workspace worker",
     "worker:deploy": "npm run deploy --workspace worker"
   },
   "devDependencies": {
     "@eslint/js": "9.39.5",
+    "@playwright/test": "^1.65.2",
     "eslint": "9.39.5",
     "eslint-config-prettier": "10.1.9",
     "globals": "17.15.0",

@@ -91,7 +91,9 @@ export function SettingsView({ db, settings, onSave, onClearedAll }: SettingsVie
     setError(null);
     try {
       const data = await db.exportAll();
-      const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json;charset=utf-8' });
+      const blob = new Blob([JSON.stringify(data, null, 2)], {
+        type: 'application/json;charset=utf-8',
+      });
       const url = URL.createObjectURL(blob);
       const anchor = document.createElement('a');
       anchor.href = url;
@@ -126,7 +128,9 @@ export function SettingsView({ db, settings, onSave, onClearedAll }: SettingsVie
         <div className="card-head">
           <div>
             <h2>Settings</h2>
-            <p className="muted small">Defaults for new jobs. Provider keys live only on the Worker.</p>
+            <p className="muted small">
+              Defaults for new jobs. Provider keys live only on the Worker.
+            </p>
           </div>
         </div>
 
@@ -142,7 +146,8 @@ export function SettingsView({ db, settings, onSave, onClearedAll }: SettingsVie
               autoComplete="url"
             />
             <span className="hint">
-              Changing this signs out of the current Worker and uses the new URL for the next request.
+              Changing this signs out of the current Worker and uses the new URL for the next
+              request.
             </span>
           </label>
         </fieldset>
@@ -241,7 +246,8 @@ export function SettingsView({ db, settings, onSave, onClearedAll }: SettingsVie
               Keep a local copy of each recording for recovery
               <br />
               <span className="muted small">
-                Uses IndexedDB quota. Without a copy you must reselect the original file after a reload.
+                Uses IndexedDB quota. Without a copy you must reselect the original file after a
+                reload.
               </span>
             </span>
           </label>
@@ -278,11 +284,16 @@ export function SettingsView({ db, settings, onSave, onClearedAll }: SettingsVie
           </span>
         </div>
         <p className="muted small">
-          Recordings, chunk results, verbatim and clean transcripts, edits, and usage counters are stored
-          in this browser. Deleting a job removes all of it. Nothing is uploaded to storage you control
-          elsewhere.
+          Recordings, chunk results, verbatim and clean transcripts, edits, and usage counters are
+          stored in this browser. Deleting a job removes all of it. Nothing is uploaded to storage
+          you control elsewhere.
         </p>
-        <button className="btn btn-danger" type="button" onClick={() => void clearAll()} disabled={clearing}>
+        <button
+          className="btn btn-danger"
+          type="button"
+          onClick={() => void clearAll()}
+          disabled={clearing}
+        >
           {clearing ? 'Deleting…' : 'Delete all local job data'}
         </button>
         <div className="row" style={{ marginTop: '0.6rem' }}>

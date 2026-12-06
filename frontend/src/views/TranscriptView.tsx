@@ -2,7 +2,12 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import type { CapabilitiesResponse, CleanRequest } from '@alt/shared';
 import type { ApiClient } from '../lib/api/client';
 import type { AppDatabase } from '../lib/db/database';
-import type { AppSettings, ChunkRecord, TranscriptRecord, TranscriptionJob } from '../lib/jobs/types';
+import type {
+  AppSettings,
+  ChunkRecord,
+  TranscriptRecord,
+  TranscriptionJob,
+} from '../lib/jobs/types';
 import { cleanupTranscript } from '../lib/text/cleanup';
 import { buildTxt, exportFileName } from '../lib/export/txt';
 import { buildDocxBlob, type Direction } from '../lib/export/docx';
@@ -162,7 +167,9 @@ export function TranscriptView({
     if (!transcript) return;
     const value = draft.trim();
     if (!value) {
-      setError('The edited transcript cannot be empty. Use “Revert edits” to restore the verbatim text.');
+      setError(
+        'The edited transcript cannot be empty. Use “Revert edits” to restore the verbatim text.',
+      );
       return;
     }
     await db.putTranscript({
@@ -217,7 +224,9 @@ export function TranscriptView({
         `Clean transcript saved (${result.sectionCount} section${result.sectionCount === 1 ? '' : 's'}), model ${result.model}. The verbatim text is unchanged.`,
       );
       if (result.truncated) {
-        setError('At least one clean-up section was truncated by the provider. Review the end of that section.');
+        setError(
+          'At least one clean-up section was truncated by the provider. Review the end of that section.',
+        );
       }
       await load();
       setTab('clean');
@@ -274,7 +283,9 @@ export function TranscriptView({
           index: chunk.index,
           startOffset: chunk.start,
           segments: chunk.segments ?? [],
-          ...(prefixRemoved.has(chunk.index) ? { prefixCharsRemoved: prefixRemoved.get(chunk.index) } : {}),
+          ...(prefixRemoved.has(chunk.index)
+            ? { prefixCharsRemoved: prefixRemoved.get(chunk.index) }
+            : {}),
         })),
     );
     download(
@@ -311,7 +322,8 @@ export function TranscriptView({
     const delta = event.key === 'ArrowRight' ? 1 : order.length - 1;
     const nextIndex = (current + delta) % order.length;
     setTab(order[nextIndex] ?? 'verbatim');
-    const buttons = event.currentTarget.parentElement?.querySelectorAll<HTMLButtonElement>('button');
+    const buttons =
+      event.currentTarget.parentElement?.querySelectorAll<HTMLButtonElement>('button');
     buttons?.[nextIndex]?.focus();
   };
 
@@ -422,10 +434,19 @@ export function TranscriptView({
           <div className="row" style={{ marginBottom: '0.6rem' }}>
             {editing ? (
               <>
-                <button className="btn btn-primary btn-sm" type="button" onClick={() => void saveEdits()}>
+                <button
+                  className="btn btn-primary btn-sm"
+                  type="button"
+                  onClick={() => void saveEdits()}
+                >
                   Save edits
                 </button>
-                <button className="btn btn-sm" type="button" onClick={undoDraft} disabled={historyIndex <= 0}>
+                <button
+                  className="btn btn-sm"
+                  type="button"
+                  onClick={undoDraft}
+                  disabled={historyIndex <= 0}
+                >
                   Undo
                 </button>
                 <button
@@ -452,7 +473,11 @@ export function TranscriptView({
                   Edit transcript
                 </button>
                 {transcript.editedVerbatim ? (
-                  <button className="btn btn-ghost btn-sm" type="button" onClick={() => void revertEdits()}>
+                  <button
+                    className="btn btn-ghost btn-sm"
+                    type="button"
+                    onClick={() => void revertEdits()}
+                  >
                     Revert to original verbatim
                   </button>
                 ) : null}
@@ -469,7 +494,11 @@ export function TranscriptView({
         {tab === 'clean' && cleanText ? (
           <div className="row" style={{ marginBottom: '0.5rem' }}>
             <label className="toggle">
-              <input type="checkbox" checked={compare} onChange={(event) => setCompare(event.target.checked)} />
+              <input
+                type="checkbox"
+                checked={compare}
+                onChange={(event) => setCompare(event.target.checked)}
+              />
               <span>Show changes (verbatim ↔ clean)</span>
             </label>
           </div>
@@ -479,11 +508,15 @@ export function TranscriptView({
           <div className="two-col">
             <div>
               <h3>Verbatim (preserved)</h3>
-              <div className="transcript" dir={dir}>{verbatimText}</div>
+              <div className="transcript" dir={dir}>
+                {verbatimText}
+              </div>
             </div>
             <div>
               <h3>Clean (derived, original kept)</h3>
-              <div className="transcript" dir={dir}>{cleanText}</div>
+              <div className="transcript" dir={dir}>
+                {cleanText}
+              </div>
             </div>
           </div>
         ) : editing && tab === 'verbatim' ? (
@@ -509,10 +542,20 @@ export function TranscriptView({
                   spellCheck={false}
                 />
               </label>
-              <button className="btn btn-sm" type="button" onClick={replaceFirst} disabled={matchCount === 0}>
+              <button
+                className="btn btn-sm"
+                type="button"
+                onClick={replaceFirst}
+                disabled={matchCount === 0}
+              >
                 Replace first
               </button>
-              <button className="btn btn-sm" type="button" onClick={replaceAll} disabled={matchCount === 0}>
+              <button
+                className="btn btn-sm"
+                type="button"
+                onClick={replaceAll}
+                disabled={matchCount === 0}
+              >
                 Replace all ({matchCount})
               </button>
             </div>
@@ -526,7 +569,11 @@ export function TranscriptView({
                 if (mod && event.key.toLowerCase() === 'z' && !event.shiftKey) {
                   event.preventDefault();
                   undoDraft();
-                } else if (mod && (event.key.toLowerCase() === 'y' || (event.shiftKey && event.key.toLowerCase() === 'z'))) {
+                } else if (
+                  mod &&
+                  (event.key.toLowerCase() === 'y' ||
+                    (event.shiftKey && event.key.toLowerCase() === 'z'))
+                ) {
                   event.preventDefault();
                   redoDraft();
                 }
@@ -549,7 +596,12 @@ export function TranscriptView({
 
         {tab === 'clean' ? (
           <div className="row" style={{ marginTop: '0.8rem' }}>
-            <button className="btn" type="button" onClick={() => void runCleanup()} disabled={cleaning}>
+            <button
+              className="btn"
+              type="button"
+              onClick={() => void runCleanup()}
+              disabled={cleaning}
+            >
               {cleaning ? 'Cleaning…' : cleanText ? 'Re-run clean-up' : 'Clean with Gemini'}
             </button>
             {cleaning && cleanProgress ? (
@@ -569,10 +621,15 @@ export function TranscriptView({
           <div>
             <h3>Per-chunk raw provider text</h3>
             <p className="muted small">
-              Immutable recognizer output per chunk; the merged verbatim above is derived separately.
+              Immutable recognizer output per chunk; the merged verbatim above is derived
+              separately.
             </p>
           </div>
-          <button className="btn btn-sm" type="button" onClick={() => setShowChunks((value) => !value)}>
+          <button
+            className="btn btn-sm"
+            type="button"
+            onClick={() => setShowChunks((value) => !value)}
+          >
             {showChunks ? 'Hide' : `Show ${chunks.length} chunks`}
           </button>
         </div>
@@ -583,7 +640,11 @@ export function TranscriptView({
                 <summary id={`chunk-${chunk.index}`}>
                   Chunk {chunk.index + 1} · {chunk.text?.length ?? 0} chars · {chunk.status}
                 </summary>
-                <div className="transcript" dir={dir} style={{ maxHeight: '14rem', overflow: 'auto' }}>
+                <div
+                  className="transcript"
+                  dir={dir}
+                  style={{ maxHeight: '14rem', overflow: 'auto' }}
+                >
                   {chunk.text ?? <span className="muted">No text.</span>}
                 </div>
               </details>
@@ -599,8 +660,8 @@ export function TranscriptView({
             <span className="badge badge-warning">{transcript.mergeFlags.length}</span>
           </div>
           <p className="muted small">
-            Both spans were kept at these joins. Check for repeated or missing speech before relying on
-            the transcript.
+            Both spans were kept at these joins. Check for repeated or missing speech before relying
+            on the transcript.
           </p>
           <div className="flags">
             {transcript.mergeFlags.map((flag, index) => (
@@ -621,7 +682,9 @@ export function TranscriptView({
                       setShowChunks(true);
                       setTab('verbatim');
                       requestAnimationFrame(() => {
-                        document.getElementById(`chunk-${flag.chunks[1]}`)?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                        document
+                          .getElementById(`chunk-${flag.chunks[1]}`)
+                          ?.scrollIntoView({ behavior: 'smooth', block: 'center' });
                       });
                     }}
                   >
@@ -635,8 +698,8 @@ export function TranscriptView({
       ) : null}
 
       <p className="muted small">
-        Verbatim text preserves the recognizer’s wording. Edits and clean-up are stored separately and
-        never overwrite it.
+        Verbatim text preserves the recognizer’s wording. Edits and clean-up are stored separately
+        and never overwrite it.
       </p>
     </div>
   );

@@ -1,4 +1,9 @@
-import { createOpaqueId, type AudioProfileId, type LanguageCode, type ProviderId } from '@alt/shared';
+import {
+  createOpaqueId,
+  type AudioProfileId,
+  type LanguageCode,
+  type ProviderId,
+} from '@alt/shared';
 import type { ApiClient } from '../api/client';
 import type { AppDatabase } from '../db/database';
 import { ChunkExtractor, profileOrDefault } from '../audio/converter';
@@ -15,7 +20,9 @@ import type {
 } from './types';
 
 export class MissingSourceError extends Error {
-  constructor(message = 'The original recording is not available in this tab. Reselect the same file to continue.') {
+  constructor(
+    message = 'The original recording is not available in this tab. Reselect the same file to continue.',
+  ) {
     super(message);
     this.name = 'MissingSourceError';
   }
@@ -49,18 +56,94 @@ function jobSettingsFrom(settings: AppSettings): JobSettings {
   };
 }
 
+export interface CreateJobOptions {
+  /** Enumerates audio streams when `audioTracks` is not supplied. */
+  ffmpeg?: FfmpegService;
+  /** Audio-stream index for `-map 0:a:N`; required when several tracks exist. */
+  trackIndex?: number | null;
+  /** Result of a prior `probeAudioTracks` call, so the source is not probed twice. */
+  audioTracks?: AudioTrackInfo[];
+}
+
+export interface TrackSelection {
+  trackIndex: number | null;
+  audioTracks: AudioTrackInfo[];
+}
+
+/**
+ * Validates the chosen audio stream. Multiple tracks must be resolved by the
+ * user (or the caller) rather than silently falling back to the first stream.
+ */
+export function resolveTrackSelection(input: {
+  trackIndex?: number | null;
+  audioTracks?: AudioTrackInfo[];
+}): TrackSelection {
+  const audioTracks = input.audioTracks ?? [];
+  const trackIndex = input.trackIndex ?? null;
+
+  if (trackIndex !== null) {
+    if (!Number.isInteger(trackIndex) || trackIndex < 0) {
+      throw new JobValidationError('The selected audio track is not valid.');
+    }
+    if (audioTracks.length > 0 && !audioTracks.some((track) => track.audioIndex === trackIndex)) {
+      throw new JobValidationError('The selected audio track is not present in this recording.');
+    }
+  }
+
+  if (trackIndex === null && audioTracks.length > 1) {
+    throw new JobValidationError(
+      'This recording has more than one audio track. Choose which track contains the lecture.',
+    );
+  }
+
+  return { trackIndex, audioTracks };
+}
+
+export async function resolveCreateJobTracks(
+  file: File,
+  options: CreateJobOptions,
+): Promise<TrackSelection> {
+  const trackIndex = options.trackIndex ?? null;
+  // Caller supplied probe results (e.g. the UI already detected tracks): trust
+  // them and do not probe twice. An explicit empty array means "no tracks".
+  if (options.audioTracks !== undefined) {
+    return resolveTrackSelection({ trackIndex, audioTracks: options.audioTracks });
+  }
+  if (options.ffmpeg) {
+    let probedTracks: AudioTrackInfo[] | null = null;
+    try {
+      const probed = await probeAudioTracks(options.ffmpeg, file);
+      probedTracks = probed.tracks;
+    } catch {
+      // Stream enumeration is best-effort here; conversion reports real errors.
+      probedTracks = null;
+    }
+    if (probedTracks !== null) {
+      // Never swallow track-selection errors: a multi-track file without an
+      // explicit trackIndex must not silently fall back to the first track.
+      return resolveTrackSelection({ trackIndex, audioTracks: probedTracks });
+    }
+  }
+  return resolveTrackSelection({ trackIndex });
+}
+
 /** Probes duration, validates limits, and creates the local job record. */
 export async function createJob(
   db: AppDatabase,
   file: File,
   settings: AppSettings,
+  options: CreateJobOptions = {},
 ): Promise<CreateJobResult> {
   const validation = validateSourceFile(file);
   if (validation.errors.length > 0) {
-    throw new JobValidationError(validation.errors[0] ?? 'This file cannot be used.', validation.errors);
+    throw new JobValidationError(
+      validation.errors[0] ?? 'This file cannot be used.',
+      validation.errors,
+    );
   }
 
   const metadata = await probeMediaMetadata(file);
+  const selection = await resolveCreateJobTracks(file, options);
   const plan = planChunks({
     durationSeconds: metadata.durationSeconds,
     chunkSeconds: settings.chunkSeconds,
@@ -68,7 +151,9 @@ export async function createJob(
   });
   const fingerprint = await fingerprintFile(file);
   const now = Date.now();
-  const extension = file.name.includes('.') ? file.name.split('.').pop()?.toLowerCase() ?? '' : '';
+  const extension = file.name.includes('.')
+    ? (file.name.split('.').pop()?.toLowerCase() ?? '')
+    : '';
 
   const job: TranscriptionJob = {
     id: createOpaqueId('job'),
@@ -83,8 +168,8 @@ export async function createJob(
       durationSeconds: metadata.durationSeconds,
       hasVideo: metadata.hasVideo,
       extension,
-      trackIndex: null,
-      audioTracks: [],
+      trackIndex: selection.trackIndex,
+      audioTracks: selection.audioTracks,
       fingerprint,
     },
     settings: jobSettingsFrom(settings),
@@ -178,7 +263,11 @@ export interface StartJobOptions {
   /** A freshly selected File (or a stored copy). Verified against the fingerprint. */
   file?: File | null;
   onUpdate?: (job: TranscriptionJob, chunks: ChunkRecord[]) => void;
-  onProgress?: (progress: { chunkIndex: number; ratio: number | null; overallRatio: number }) => void;
+  onProgress?: (progress: {
+    chunkIndex: number;
+    ratio: number | null;
+    overallRatio: number;
+  }) => void;
   onFfmpegState?: (state: FfmpegState, message?: string) => void;
   onRunner?: (runner: TranscriptionRunner) => void;
 }
@@ -189,7 +278,11 @@ export interface RunningJob {
   done: Promise<{ job: TranscriptionJob; chunks: ChunkRecord[] }>;
 }
 
-async function resolveSource(db: AppDatabase, job: TranscriptionJob, file?: File | null): Promise<File> {
+async function resolveSource(
+  db: AppDatabase,
+  job: TranscriptionJob,
+  file?: File | null,
+): Promise<File> {
   if (file) {
     const fingerprint = await fingerprintFile(file);
     if (fingerprint !== job.source.fingerprint) {
@@ -267,16 +360,14 @@ export async function startJob(options: StartJobOptions): Promise<RunningJob> {
   });
   onRunner?.(runner);
 
-  const done = runner
-    .start()
-    .finally(async () => {
-      try {
-        await extractor.close();
-      } catch {
-        // The virtual FS may already be gone after a forced terminate.
-      }
-      if (onFfmpegState && ffmpeg.getState() === 'ready') onFfmpegState('ready');
-    });
+  const done = runner.start().finally(async () => {
+    try {
+      await extractor.close();
+    } catch {
+      // The virtual FS may already be gone after a forced terminate.
+    }
+    if (onFfmpegState && ffmpeg.getState() === 'ready') onFfmpegState('ready');
+  });
 
   return { runner, job, done };
 }

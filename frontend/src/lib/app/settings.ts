@@ -1,3 +1,4 @@
+import { MAX_CHUNK_SECONDS, MAX_OVERLAP_SECONDS, MIN_CHUNK_SECONDS } from '@alt/shared';
 import type { AppDatabase } from '../db/database';
 import { DEFAULT_SETTINGS, type AppSettings } from '../jobs/types';
 
@@ -7,19 +8,42 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null;
 }
 
+function clampChunkSeconds(value: number): number {
+  return Math.min(MAX_CHUNK_SECONDS, Math.max(MIN_CHUNK_SECONDS, value));
+}
+
+/**
+ * Clamps the overlap to MAX_OVERLAP_SECONDS and keeps it strictly smaller than
+ * the (already clamped) chunk length via a deterministic adjustment.
+ */
+function clampOverlapSeconds(chunkSeconds: number, value: number): number {
+  const overlap = Math.min(Math.max(value, 0), MAX_OVERLAP_SECONDS);
+  const maxOverlap = Math.max(0, chunkSeconds - 1);
+  return Math.min(overlap, maxOverlap);
+}
+
 /** Merges stored values over defaults, ignoring unknown/mistyped fields. */
-export function mergeSettings(stored: unknown, fallback: AppSettings = DEFAULT_SETTINGS): AppSettings {
+export function mergeSettings(
+  stored: unknown,
+  fallback: AppSettings = DEFAULT_SETTINGS,
+): AppSettings {
   if (!isRecord(stored)) return { ...fallback };
   const merged: AppSettings = { ...fallback };
   const apiBaseUrl = stored.apiBaseUrl;
   if (typeof apiBaseUrl === 'string' && apiBaseUrl.trim()) merged.apiBaseUrl = apiBaseUrl.trim();
   const chunkSeconds = stored.chunkSeconds;
-  if (typeof chunkSeconds === 'number' && Number.isFinite(chunkSeconds)) merged.chunkSeconds = chunkSeconds;
+  if (typeof chunkSeconds === 'number' && Number.isFinite(chunkSeconds)) {
+    merged.chunkSeconds = clampChunkSeconds(chunkSeconds);
+  }
   const overlapSeconds = stored.overlapSeconds;
   if (typeof overlapSeconds === 'number' && Number.isFinite(overlapSeconds)) {
-    merged.overlapSeconds = overlapSeconds;
+    merged.overlapSeconds = clampOverlapSeconds(merged.chunkSeconds, overlapSeconds);
   }
-  if (stored.audioProfile === 'mp3-48' || stored.audioProfile === 'mp3-64' || stored.audioProfile === 'flac-16k') {
+  if (
+    stored.audioProfile === 'mp3-48' ||
+    stored.audioProfile === 'mp3-64' ||
+    stored.audioProfile === 'flac-16k'
+  ) {
     merged.audioProfile = stored.audioProfile;
   }
   if (stored.language === 'ar' || stored.language === 'en') merged.language = stored.language;
@@ -31,7 +55,10 @@ export function mergeSettings(stored: unknown, fallback: AppSettings = DEFAULT_S
   return merged;
 }
 
-export async function loadSettings(db: AppDatabase, buildTimeApiUrl?: string): Promise<AppSettings> {
+export async function loadSettings(
+  db: AppDatabase,
+  buildTimeApiUrl?: string,
+): Promise<AppSettings> {
   const fallback = buildTimeApiUrl?.trim()
     ? { ...DEFAULT_SETTINGS, apiBaseUrl: buildTimeApiUrl.trim() }
     : { ...DEFAULT_SETTINGS };

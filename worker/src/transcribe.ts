@@ -28,6 +28,7 @@ import {
   parseProviderResponse,
   providerApiKey,
   providerConfig,
+  shouldRetryWithFixedLength,
 } from './providers';
 
 export interface HandlerDeps {
@@ -51,7 +52,11 @@ function readDeclaredLength(request: Request): number {
   const raw = request.headers.get('content-length');
   if (raw === null) return -1;
   if (!/^\d+$/.test(raw)) {
-    throw new HttpError(400, 'content_length_invalid', 'Content-Length must be a non-negative integer.');
+    throw new HttpError(
+      400,
+      'content_length_invalid',
+      'Content-Length must be a non-negative integer.',
+    );
   }
   const value = Number(raw);
   if (!Number.isSafeInteger(value)) {
@@ -137,6 +142,37 @@ export async function handleTranscribe(
   let attempts = 0;
   let buffered = false;
 
+  // Reject bodies that carry no audio bytes before any upstream call. The
+  // probe stops at the first byte (or end of stream) so long recordings keep
+  // streaming through the byte-capped branch untouched.
+  const probe = counter.stream.getReader();
+  let receivedAudio = false;
+  try {
+    for (;;) {
+      const { done, value } = await probe.read();
+      if (done) break;
+      if (value && value.byteLength > 0) {
+        receivedAudio = true;
+        break;
+      }
+    }
+  } catch (error) {
+    await probe.cancel().catch(() => undefined);
+    if (error instanceof ByteLimitExceededError) {
+      throw new HttpError(
+        413,
+        'audio_too_large',
+        `Audio exceeds the ${MAX_AUDIO_BYTES} byte limit.`,
+      );
+    }
+    throw error;
+  }
+  if (!receivedAudio) {
+    await probe.cancel().catch(() => undefined);
+    throw new HttpError(400, 'empty_body', 'No audio bytes were received.');
+  }
+  await probe.releaseLock();
+
   const runAttempt = async (mode: 'stream' | 'fixed'): Promise<AttemptResult> => {
     attempts += 1;
     const boundary = createBoundary();
@@ -157,7 +193,11 @@ export async function handleTranscribe(
         bytes = await readBoundedBytes(fallbackBranch, MAX_AUDIO_BYTES);
       } catch (error) {
         if (error instanceof ByteLimitExceededError) {
-          throw new HttpError(413, 'audio_too_large', `Audio exceeds the ${MAX_AUDIO_BYTES} byte limit.`);
+          throw new HttpError(
+            413,
+            'audio_too_large',
+            `Audio exceeds the ${MAX_AUDIO_BYTES} byte limit.`,
+          );
         }
         throw error;
       }
@@ -196,22 +236,39 @@ export async function handleTranscribe(
         // Workers runtime ignores this property.
         ...(mode === 'stream' ? { duplex: 'half' } : {}),
       } as RequestInit);
-      return { response, sentBytes: mode === 'stream' ? counter.total() : audioBytes };
+      const sentBytes = mode === 'stream' ? counter.total() : audioBytes;
+      if (counter.exceeded() || sentBytes > MAX_AUDIO_BYTES) {
+        throw new HttpError(
+          413,
+          'audio_too_large',
+          `Audio exceeds the ${MAX_AUDIO_BYTES} byte limit.`,
+        );
+      }
+      return { response, sentBytes };
     } catch (error) {
+      if (error instanceof HttpError) throw error;
       if (counter.exceeded()) {
-        throw new HttpError(413, 'audio_too_large', `Audio exceeds the ${MAX_AUDIO_BYTES} byte limit.`);
+        throw new HttpError(
+          413,
+          'audio_too_large',
+          `Audio exceeds the ${MAX_AUDIO_BYTES} byte limit.`,
+        );
       }
       if (isAbortError(error)) {
         throw new HttpError(504, 'provider_timeout', 'The transcription provider timed out.');
       }
-      throw new HttpError(502, 'provider_network_error', 'Could not reach the transcription provider.');
+      throw new HttpError(
+        502,
+        'provider_network_error',
+        'Could not reach the transcription provider.',
+      );
     } finally {
       clearTimeout(timeout);
     }
   };
 
   let attempt = await runAttempt('stream');
-  if (attempt.response.status === 411) {
+  if (shouldRetryWithFixedLength(attempt.response.status)) {
     await attempt.response.body?.cancel().catch(() => undefined);
     attempt = await runAttempt('fixed');
   }

@@ -6,7 +6,10 @@ import classWorkerUrl from '@ffmpeg/ffmpeg/worker?worker&url';
 export type FfmpegState = 'idle' | 'loading' | 'ready' | 'error';
 
 export class FfmpegLoadError extends Error {
-  constructor(message: string, override readonly cause?: unknown) {
+  constructor(
+    message: string,
+    override readonly cause?: unknown,
+  ) {
     super(message);
     this.name = 'FfmpegLoadError';
   }

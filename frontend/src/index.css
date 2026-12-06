@@ -17,7 +17,12 @@
   --success-soft: #e6f5ec;
   --radius: 12px;
   --shadow: 0 1px 2px rgba(15, 23, 42, 0.06), 0 8px 24px rgba(15, 23, 42, 0.05);
-  font-family: "Segoe UI", system-ui, -apple-system, "Noto Sans Arabic", sans-serif;
+  font-family:
+    'Segoe UI',
+    system-ui,
+    -apple-system,
+    'Noto Sans Arabic',
+    sans-serif;
 }
 
 @media (prefers-color-scheme: dark) {
@@ -100,7 +105,7 @@ p {
 }
 
 code {
-  font-family: "Cascadia Code", Consolas, monospace;
+  font-family: 'Cascadia Code', Consolas, monospace;
   font-size: 0.9em;
   background: var(--surface-2);
   padding: 0.1em 0.35em;
@@ -149,7 +154,7 @@ code {
   font-size: 0.92rem;
 }
 
-.nav-links a[aria-current="page"] {
+.nav-links a[aria-current='page'] {
   background: var(--accent-soft);
   color: var(--accent-strong);
   text-decoration: none;
@@ -219,7 +224,9 @@ code {
   padding: 0.5rem 0.9rem;
   cursor: pointer;
   font-size: 0.92rem;
-  transition: background 0.15s ease, border-color 0.15s ease;
+  transition:
+    background 0.15s ease,
+    border-color 0.15s ease;
 }
 
 .btn:hover:not(:disabled) {
@@ -286,9 +293,9 @@ label.field span.hint {
   font-size: 0.8rem;
 }
 
-input[type="text"],
-input[type="password"],
-input[type="number"],
+input[type='text'],
+input[type='password'],
+input[type='number'],
 select,
 textarea {
   width: 100%;
@@ -299,7 +306,7 @@ textarea {
   color: var(--text);
 }
 
-input[type="password"] {
+input[type='password'] {
   letter-spacing: 0.02em;
 }
 
@@ -494,7 +501,9 @@ tr:last-child td {
   border-radius: var(--radius);
   padding: 1.4rem;
   text-align: center;
-  transition: border-color 0.15s ease, background 0.15s ease;
+  transition:
+    border-color 0.15s ease,
+    background 0.15s ease;
   background: var(--surface-2);
 }
 
@@ -503,7 +512,7 @@ tr:last-child td {
   background: var(--accent-soft);
 }
 
-.dropzone input[type="file"] {
+.dropzone input[type='file'] {
   display: none;
 }
 
@@ -544,7 +553,7 @@ tr:last-child td {
   color: var(--muted);
 }
 
-.tabs button[aria-selected="true"] {
+.tabs button[aria-selected='true'] {
   background: var(--accent-soft);
   color: var(--accent-strong);
   font-weight: 600;
@@ -562,16 +571,16 @@ tr:last-child td {
   line-height: 1.9;
 }
 
-.transcript[dir="rtl"] {
-  font-family: "Noto Naskh Arabic", "Segoe UI", "Noto Sans Arabic", serif;
+.transcript[dir='rtl'] {
+  font-family: 'Noto Naskh Arabic', 'Segoe UI', 'Noto Sans Arabic', serif;
   font-size: 1.12rem;
 }
 
-.transcript[contenteditable="true"] {
+.transcript[contenteditable='true'] {
   cursor: text;
 }
 
-.transcript[contenteditable="true"]:focus {
+.transcript[contenteditable='true']:focus {
   outline: 2px solid var(--accent);
   outline-offset: 2px;
 }
@@ -638,6 +647,18 @@ tr:last-child td {
   }
 }
 
-.two-col { display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; }
-@media (max-width: 720px) { .two-col { grid-template-columns: 1fr; } }
-.chunk-raw { border: 1px solid var(--border, #ccc); border-radius: 8px; padding: 0.5rem; }
+.two-col {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 1rem;
+}
+@media (max-width: 720px) {
+  .two-col {
+    grid-template-columns: 1fr;
+  }
+}
+.chunk-raw {
+  border: 1px solid var(--border, #ccc);
+  border-radius: 8px;
+  padding: 0.5rem;
+}

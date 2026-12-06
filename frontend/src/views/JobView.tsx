@@ -8,8 +8,13 @@ import {
   deleteJob,
   startJob,
 } from '../lib/jobs/controller';
-import { resetFailedChunks, type TranscriptionRunner } from '../lib/jobs/runner';
-import type { ChunkRecord, TranscriptRecord, TranscriptionJob, UsageRecord } from '../lib/jobs/types';
+import { resetChunk, resetFailedChunks, type TranscriptionRunner } from '../lib/jobs/runner';
+import type {
+  ChunkRecord,
+  TranscriptRecord,
+  TranscriptionJob,
+  UsageRecord,
+} from '../lib/jobs/types';
 import { formatDuration } from '../lib/audio/metadata';
 import { formatBytes, formatDateTime } from '../lib/format';
 import { mergeTranscripts } from '../lib/merge/merge';
@@ -195,8 +200,36 @@ export function JobView({
     }
   };
 
+  const retryChunk = async (chunk: ChunkRecord) => {
+    if (chunk.unknownOutcome) {
+      const proceed = window.confirm(
+        `Chunk ${chunk.index + 1} was interrupted after its upload left the browser. The provider may already have processed it, so retrying could send the same audio twice. Inspect the result (or your provider dashboard) before continuing. Retry this chunk anyway?`,
+      );
+      if (!proceed) return;
+    }
+    setBusyAction(`retry-${chunk.index}`);
+    setError(null);
+    try {
+      const reset = await resetChunk(db, jobId, chunk.index);
+      if (!reset) {
+        // The chunk changed state since it was rendered; refresh instead of
+        // guessing which chunk to retry.
+        await load();
+        return;
+      }
+      autoStartedRef.current = true;
+      await begin();
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : 'Could not retry this chunk.');
+    } finally {
+      setBusyAction(null);
+    }
+  };
+
   const remove = async () => {
-    if (!window.confirm('Delete this job and all of its local transcripts? This cannot be undone.')) {
+    if (
+      !window.confirm('Delete this job and all of its local transcripts? This cannot be undone.')
+    ) {
       return;
     }
     runnerRef.current?.cancel();
@@ -234,7 +267,9 @@ export function JobView({
   }
 
   const completed = chunks.filter((chunk) => chunk.status === 'completed').length;
-  const failed = chunks.filter((chunk) => chunk.status === 'failed' || chunk.status === 'unknown').length;
+  const failed = chunks.filter(
+    (chunk) => chunk.status === 'failed' || chunk.status === 'unknown',
+  ).length;
   const unknown = chunks.filter((chunk) => chunk.unknownOutcome).length;
   const progress = chunks.length > 0 ? completed / chunks.length : 0;
   const activeChunk = chunks.find((chunk) => chunk.status === 'processing');
@@ -260,7 +295,9 @@ export function JobView({
       overlapSeconds: job.settings.overlapSeconds,
     });
     const text = merged.text;
-    const blob = new Blob([buildTxt({ title: `${job.source.name} (partial)`, text })], { type: 'text/plain;charset=utf-8' });
+    const blob = new Blob([buildTxt({ title: `${job.source.name} (partial)`, text })], {
+      type: 'text/plain;charset=utf-8',
+    });
     const url = URL.createObjectURL(blob);
     const anchor = document.createElement('a');
     anchor.href = url;
@@ -311,7 +348,10 @@ export function JobView({
               <span className="spacer" />
               <span>{Math.round(progress * 100)}%</span>
             </div>
-            <ProgressBar value={progress} unknown={running && activeChunk !== undefined && progress === 0} />
+            <ProgressBar
+              value={progress}
+              unknown={running && activeChunk !== undefined && progress === 0}
+            />
           </div>
 
           {running ? (
@@ -327,9 +367,10 @@ export function JobView({
 
           {unknown > 0 ? (
             <Notice tone="warning">
-              {unknown} chunk{unknown === 1 ? '' : 's'} may have been processed by the provider before
-              the connection dropped. Retrying could send the same audio twice. Inspect the result (or
-              your provider dashboard) before using “Retry failed chunks”.
+              {unknown} chunk{unknown === 1 ? '' : 's'} may have been processed by the provider
+              before the connection dropped. Retrying could send the same audio twice. Inspect the
+              result (or your provider dashboard) before using a chunk’s “Retry” button or “Retry
+              failed chunks”.
             </Notice>
           ) : null}
 
@@ -372,7 +413,12 @@ export function JobView({
             ) : (
               <>
                 {isPaused || job.status === 'cancelled' || job.status === 'failed' ? (
-                  <button className="btn btn-primary" type="button" onClick={resume} disabled={needsSource}>
+                  <button
+                    className="btn btn-primary"
+                    type="button"
+                    onClick={resume}
+                    disabled={needsSource}
+                  >
                     {isPaused ? 'Resume job' : 'Continue job'}
                   </button>
                 ) : null}
@@ -387,12 +433,21 @@ export function JobView({
                   </button>
                 ) : null}
                 {completed > 0 ? (
-                  <button className="btn" type="button" onClick={exportPartial} title="Download completed chunks; missing chunks are not recovered">
+                  <button
+                    className="btn"
+                    type="button"
+                    onClick={exportPartial}
+                    title="Download completed chunks; missing chunks are not recovered"
+                  >
                     Export partial transcript
                   </button>
                 ) : null}
                 {isFinished && canOpenTranscript ? (
-                  <button className="btn btn-primary" type="button" onClick={() => onOpenTranscript(jobId)}>
+                  <button
+                    className="btn btn-primary"
+                    type="button"
+                    onClick={() => onOpenTranscript(jobId)}
+                  >
                     Open transcript
                   </button>
                 ) : null}
@@ -402,8 +457,8 @@ export function JobView({
 
           {isFinished && job.reviewChunks > 0 ? (
             <Notice tone="warning">
-              {job.reviewChunks} chunk join{job.reviewChunks === 1 ? '' : 's'} need review. Both spans
-              were kept — check the flagged joins in the editor before exporting.
+              {job.reviewChunks} chunk join{job.reviewChunks === 1 ? '' : 's'} need review. Both
+              spans were kept — check the flagged joins in the editor before exporting.
             </Notice>
           ) : null}
         </div>
@@ -428,6 +483,7 @@ export function JobView({
                   <th>Status</th>
                   <th>Attempts</th>
                   <th>Detail</th>
+                  <th>Actions</th>
                 </tr>
               </thead>
               <tbody>
@@ -453,6 +509,25 @@ export function JobView({
                         <span className="muted">—</span>
                       )}
                     </td>
+                    <td>
+                      {chunk.status === 'failed' || chunk.status === 'unknown' ? (
+                        <button
+                          className="btn btn-sm"
+                          type="button"
+                          onClick={() => void retryChunk(chunk)}
+                          disabled={running || busyAction !== null || needsSource}
+                          title={
+                            chunk.unknownOutcome
+                              ? 'Unknown provider outcome — inspect before retrying'
+                              : 'Retry only this chunk; completed chunks are kept'
+                          }
+                        >
+                          {busyAction === `retry-${chunk.index}` ? 'Retrying…' : 'Retry'}
+                        </button>
+                      ) : (
+                        <span className="muted small">—</span>
+                      )}
+                    </td>
                   </tr>
                 ))}
               </tbody>
@@ -467,24 +542,34 @@ export function JobView({
           <span className="muted small">Quota: unknown</span>
         </div>
         {providerRequests === 0 ? (
-          <p className="muted small">No provider requests recorded yet. Nothing is counted against any quota until a request is sent.</p>
+          <p className="muted small">
+            No provider requests recorded yet. Nothing is counted against any quota until a request
+            is sent.
+          </p>
         ) : (
           <>
             <p className="muted small">
               {providerRequests} provider request{providerRequests === 1 ? '' : 's'} ·{' '}
-              {Math.round(audioSeconds * 10) / 10} audio-seconds sent · {successes} success · {failures}{' '}
-              failed · {retries} retr{retries === 1 ? 'y' : 'ies'} · provider{providersUsed.length === 1 ? '' : 's'}:{' '}
-              {providersUsed.join(', ')} · model{modelsUsed.length === 1 ? '' : 's'}: {modelsUsed.join(', ')}
+              {Math.round(audioSeconds * 10) / 10} audio-seconds sent · {successes} success ·{' '}
+              {failures} failed · {retries} retr{retries === 1 ? 'y' : 'ies'} · provider
+              {providersUsed.length === 1 ? '' : 's'}: {providersUsed.join(', ')} · model
+              {modelsUsed.length === 1 ? '' : 's'}: {modelsUsed.join(', ')}
             </p>
             <p className="muted small">
-              Counts are local and per job; no provider quota endpoint is consulted. Remaining quota is
-              unknown. Chunk re-transcription may send overlapping audio twice.
+              Counts are local and per job; no provider quota endpoint is consulted. Remaining quota
+              is unknown. Chunk re-transcription may send overlapping audio twice.
             </p>
             <div style={{ overflowX: 'auto' }}>
               <table>
                 <thead>
                   <tr>
-                    <th>#</th><th>Provider</th><th>Model</th><th>Audio s</th><th>Attempts</th><th>Result</th><th>Error</th>
+                    <th>#</th>
+                    <th>Provider</th>
+                    <th>Model</th>
+                    <th>Audio s</th>
+                    <th>Attempts</th>
+                    <th>Result</th>
+                    <th>Error</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -496,7 +581,9 @@ export function JobView({
                       <td className="small">{Math.round(item.audioSeconds * 10) / 10}</td>
                       <td className="small">{item.attempts}</td>
                       <td className="small">{item.success ? 'ok' : 'failed'}</td>
-                      <td className="small" style={{ color: 'var(--danger)' }}>{item.errorCode ?? '—'}</td>
+                      <td className="small" style={{ color: 'var(--danger)' }}>
+                        {item.errorCode ?? '—'}
+                      </td>
                     </tr>
                   ))}
                 </tbody>
@@ -519,7 +606,11 @@ export function JobView({
             {transcript.editedVerbatim ?? transcript.verbatim}
           </p>
           <div className="row">
-            <button className="btn btn-primary" type="button" onClick={() => onOpenTranscript(jobId)}>
+            <button
+              className="btn btn-primary"
+              type="button"
+              onClick={() => onOpenTranscript(jobId)}
+            >
               Open editor and exports
             </button>
           </div>

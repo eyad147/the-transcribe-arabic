@@ -1,6 +1,11 @@
 import { describe, expect, it, vi } from 'vitest';
 import { ApiError } from '../api/client';
-import { TranscriptionRunner, resetFailedChunks, type TranscribeCaller } from './runner';
+import {
+  TranscriptionRunner,
+  resetChunk,
+  resetFailedChunks,
+  type TranscribeCaller,
+} from './runner';
 import type {
   ChunkRecord,
   JobStore,
@@ -142,7 +147,8 @@ describe('transcription runner', () => {
     expect(store.usage.every((record) => record.success)).toBe(true);
     expect(job.finishedAt).toBe(1000);
 
-    const calls = (client.transcribe as unknown as { mock: { calls: Array<[unknown]> } }).mock.calls;
+    const calls = (client.transcribe as unknown as { mock: { calls: Array<[unknown]> } }).mock
+      .calls;
     for (const [input] of calls) {
       expect((input as { chunkId: string }).chunkId).toMatch(/^[A-Za-z0-9_-]{8,64}$/);
     }
@@ -208,7 +214,11 @@ describe('transcription runner', () => {
       transcribe: vi.fn(async () => {
         call += 1;
         if (call === 1) throw new ApiError(422, 'provider_bad_request', 'bad chunk');
-        return { model: 'm', text: 'نص جيد', meta: { requestBytes: 64, elapsedMs: 5, attempts: 1 } };
+        return {
+          model: 'm',
+          text: 'نص جيد',
+          meta: { requestBytes: 64, elapsedMs: 5, attempts: 1 },
+        };
       }),
     };
     const runner = new TranscriptionRunner(options(store, client));
@@ -281,7 +291,11 @@ describe('transcription runner', () => {
       transcribe: vi.fn(async () => {
         call += 1;
         if (call === 1) runner?.pause();
-        return { model: 'm', text: `نص ${call}`, meta: { requestBytes: 64, elapsedMs: 1, attempts: 1 } };
+        return {
+          model: 'm',
+          text: `نص ${call}`,
+          meta: { requestBytes: 64, elapsedMs: 1, attempts: 1 },
+        };
       }),
     };
     runner = new TranscriptionRunner(options(store, client));
@@ -339,5 +353,135 @@ describe('transcription runner', () => {
     const chunks = await resetFailedChunks(store, 'job_0123456789abcdef');
     expect(chunks.filter((chunk) => chunk.status === 'pending')).toHaveLength(2);
     expect(chunks[0]?.attempts).toBe(0);
+  });
+});
+
+describe('resetChunk', () => {
+  const jobId = 'job_0123456789abcdef';
+
+  function chunk(overrides: Partial<ChunkRecord> & Pick<ChunkRecord, 'index'>): ChunkRecord {
+    const base: ChunkRecord = {
+      id: `${jobId}-${overrides.index}`,
+      jobId,
+      index: overrides.index,
+      start: 0,
+      end: 60,
+      duration: 60,
+      status: 'pending',
+      attempts: 0,
+      provider: null,
+      model: null,
+      text: null,
+      segments: null,
+      error: null,
+      unknownOutcome: false,
+      lastAttemptKey: null,
+      updatedAt: 1,
+    };
+    return { ...base, ...overrides };
+  }
+
+  it('resets one failed chunk and leaves completed chunks untouched', async () => {
+    const store = new MemoryStore();
+    await store.putChunk(
+      chunk({
+        index: 0,
+        status: 'completed',
+        attempts: 1,
+        provider: 'cohere',
+        model: 'm',
+        text: 'الجزء الأول من المحاضرة',
+        lastAttemptKey: 'att_0123456789abcdef',
+      }),
+    );
+    await store.putChunk(
+      chunk({
+        index: 1,
+        status: 'failed',
+        attempts: 2,
+        error: { code: 'provider_unavailable', message: 'down', retryable: true },
+      }),
+    );
+
+    const reset = await resetChunk(store, jobId, 1);
+    expect(reset).not.toBeNull();
+    expect(reset?.status).toBe('pending');
+    expect(reset?.attempts).toBe(0);
+    expect(reset?.error).toBeNull();
+    expect(reset?.unknownOutcome).toBe(false);
+
+    const persisted = await store.listChunks(jobId);
+    expect(persisted).toHaveLength(2);
+    expect(persisted[0]?.status).toBe('completed');
+    expect(persisted[0]?.attempts).toBe(1);
+    expect(persisted[0]?.text).toBe('الجزء الأول من المحاضرة');
+    expect(persisted[0]?.error).toBeNull();
+    expect(persisted[1]?.status).toBe('pending');
+    expect(persisted[1]?.attempts).toBe(0);
+    expect(persisted[1]?.error).toBeNull();
+  });
+
+  it('clears the unknown-outcome flag on an interrupted chunk', async () => {
+    const store = new MemoryStore();
+    await store.putChunk(
+      chunk({
+        index: 0,
+        status: 'unknown',
+        attempts: 3,
+        unknownOutcome: true,
+        error: { code: 'provider_network_error', message: 'connection lost', retryable: true },
+      }),
+    );
+
+    const reset = await resetChunk(store, jobId, 0);
+    expect(reset?.status).toBe('pending');
+    expect(reset?.unknownOutcome).toBe(false);
+    expect(reset?.error).toBeNull();
+    expect(reset?.attempts).toBe(0);
+    expect(store.chunks.get(`${jobId}-0`)?.unknownOutcome).toBe(false);
+  });
+
+  it('returns null for a missing chunk, a completed chunk, or a pending chunk', async () => {
+    const store = new MemoryStore();
+    await store.putChunk(chunk({ index: 0, status: 'completed', attempts: 1, text: 'نص' }));
+    await store.putChunk(chunk({ index: 1, status: 'pending' }));
+
+    expect(await resetChunk(store, jobId, 0)).toBeNull();
+    expect(await resetChunk(store, jobId, 1)).toBeNull();
+    expect(await resetChunk(store, jobId, 99)).toBeNull();
+
+    const persisted = await store.listChunks(jobId);
+    expect(persisted[0]?.status).toBe('completed');
+    expect(persisted[0]?.text).toBe('نص');
+    expect(persisted[1]?.status).toBe('pending');
+  });
+
+  it('retries only the reset chunk on the next run', async () => {
+    const store = new MemoryStore();
+    const failing: TranscribeCaller = {
+      transcribe: vi.fn(async (input) => {
+        if (input.chunkId === `${jobId}-1`) {
+          throw new ApiError(422, 'provider_bad_request', 'bad chunk');
+        }
+        return {
+          model: 'm',
+          text: 'الجزء الأول من المحاضرة',
+          meta: { requestBytes: 64, elapsedMs: 1, attempts: 1 },
+        };
+      }),
+    };
+    await new TranscriptionRunner(options(store, failing)).start();
+    const afterFailure = await store.listChunks(jobId);
+    expect(afterFailure[0]?.status).toBe('completed');
+    expect(afterFailure[1]?.status).toBe('failed');
+
+    expect((await resetChunk(store, jobId, 1))?.status).toBe('pending');
+
+    const retryClient = successClient(['الجزء الثاني من المحاضرة']);
+    const { job, chunks } = await new TranscriptionRunner(options(store, retryClient)).start();
+    expect(retryClient.transcribe).toHaveBeenCalledTimes(1);
+    expect(chunks.every((entry) => entry.status === 'completed')).toBe(true);
+    expect(job.completedChunks).toBe(2);
+    expect(job.failedChunks).toBe(0);
   });
 });

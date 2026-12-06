@@ -1,8 +1,11 @@
 # Architecture — Arabic Lecture Transcriber
 
-Status: Phase 0 (discovery + proof-of-concept). This document records the intended
-architecture and the unknowns that Phase 0 must close. It is a living document;
-material deviations are recorded in `docs/DECISIONS.md`.
+Status (2026-12-06): implementation is in progress locally. The pipeline
+(conversion, Worker proxy, queue, IndexedDB persistence, merge, editor,
+TXT/DOCX/SRT export) exists and is covered by local tests; Phases 10–12
+(accuracy benchmark, deployment, full-system validation) and a production
+deployment remain open. `TASKS.md` is the authoritative task state. This is a
+living document; material deviations are recorded in `docs/DECISIONS.md`.
 
 ## 1. Goals and constraints
 
@@ -39,7 +42,7 @@ material deviations are recorded in `docs/DECISIONS.md`.
 │  /api/auth/session  /api/transcribe/cohere  /api/transcribe/groq │
 │  /api/clean                                                    │
 │  - validates session, MIME, sizes, headers                     │
-│  - builds streaming multipart with fixed model/language        │
+│  - streams multipart by default (buffered retry only on 411)   │
 │  - keeps provider keys as Worker secrets                       │
 └───────────────┬───────────────────────────┬───────────────────┘
                 ▼                           ▼
@@ -70,7 +73,11 @@ material deviations are recorded in `docs/DECISIONS.md`.
 - Raw audio request body, validated by content type, `Content-Length` (when
   present) and actual streamed byte count (cap `24_000_000`).
 - Streaming multipart envelope built with `ReadableStream`/`TransformStream`;
-  never `request.formData()` / `request.arrayBuffer()` on audio.
+  never `request.formData()` / `request.arrayBuffer()` on audio. If (and only
+  if) an upstream answers `411 Length Required`, the Worker reads the remaining
+  capped audio into a `Uint8Array` once (≤24 MB), builds the whole multipart
+  body, and retries with a real `Content-Length`. It does not use
+  `FixedLengthStream`, and it does not auto-retry timeouts or network errors.
 - Never decodes, transcodes, hashes, or logs audio bytes.
 
 ### Provider adapters
@@ -81,11 +88,15 @@ material deviations are recorded in `docs/DECISIONS.md`.
 
 ## 3. Data flow (transcription)
 
-1. User selects a local recording. The browser reads metadata (duration,
-   channels, sample rate, audio tracks) without uploading the file.
-2. FFmpeg.wasm converts the selected audio stream to the configured profile
-   (initially 16 kHz, mono, MP3 48 kbps) and extracts fixed-size chunks with a
-   small overlap.
+1. User selects a local recording. The browser reads the duration and whether
+   the file carries video without uploading the file. FFmpeg stream probing and
+   `-map 0:a:N` support exist in the extractor, but **no track picker is wired
+   in the UI**: the app always passes no track index, so FFmpeg uses the
+   container's default audio stream.
+2. FFmpeg.wasm converts the file's audio to the configured profile (initially
+   16 kHz, mono, MP3 48 kbps) and extracts fixed-size chunks with a small
+   overlap. A converted chunk above `24_000_000` bytes is hard-rejected
+   (`ChunkTooLargeError`, non-retryable); there is no automatic re-split.
 3. The job (metadata, chunk plan) is written to IndexedDB before the first
    provider call.
 4. Chunks are uploaded sequentially as raw bytes to the Worker with a session
@@ -103,24 +114,26 @@ material deviations are recorded in `docs/DECISIONS.md`.
 | --- | --- |
 | Browser ↔ Worker | Session token (HMAC-SHA256, expiry), exact CORS allowlist, MIME/size/header validation. CORS is not authentication. |
 | Worker ↔ provider | Provider keys only in Worker secrets; fixed upstream URLs and models; no passthrough. |
-| Browser storage | IndexedDB only; user can delete a job and all its data; no analytics. |
+| Browser storage | IndexedDB only; `navigator.storage.persist()` is requested best-effort when the DB opens but the browser may deny it; user can delete a job and all its data; no analytics. |
 | GitHub | Source only. No audio, transcripts, `.env`, `.dev.vars`, keys or session tokens. |
 
-## 5. Known unknowns / Phase 0 exit criteria
+## 5. Known unknowns / validation exit criteria
 
 These are tracked in `TASKS.md` and `docs/PROVIDER-AND-AUDIO-VALIDATION.md`.
 
-1. **Cohere maximum audio duration per request** is undocumented. A real
-   15-minute request must be proven (or the chunk length reduced).
-2. **FFmpeg.wasm on ~100 MB / 120 min input** must be measured in a real browser
-   (peak memory, wall time, failure mode), including asset loading under a Pages
-   subpath.
-3. **Worker → provider streaming** must be proven. Cloudflare sends a chunked
-   body when the outgoing body is an untyped `ReadableStream`; whether Cohere and
-   Groq accept a chunked multipart request is unknown. A `FixedLengthStream`
-   variant (exact length precomputed from the validated incoming
-   `Content-Length`) is the planned fallback, with a bounded in-memory buffer as
-   the last resort.
+1. **Cohere maximum audio duration per request** is not documented, but a
+   synthetic 15-minute / ~5.4 MB chunk was accepted live on 2026-12-04 (Cohere
+   and Groq). Real-lecture revalidation remains Phase 10.
+2. **FFmpeg.wasm on ~100 MB / 120 min input** was measured in one Chromium
+   browser under a Pages-style subpath, including asset loading. The WASM heap
+   ceiling is still unproven and needs a real-lecture memory measurement.
+3. **Worker → provider streaming** was proven locally against a mock upstream
+   under `wrangler dev` (chunked multipart, byte-exact). Whether Cohere and Groq
+   accept a chunked multipart request is still unknown. The implemented
+   fallback is 411-only: buffer the already-capped ≤24 MB body into a
+   `Uint8Array` and send a real `Content-Length` (not `FixedLengthStream`).
+   Timeouts and network errors after upload are not retried because the
+   provider-side outcome is unknown.
 4. **Free-tier quotas** for Cohere, Groq and Gemini change; they are recorded
    with source URL and date, and never presented as guaranteed.
 5. **Audio profile accuracy** (48 kbps vs 64 kbps vs FLAC) requires real lecture
@@ -146,7 +159,7 @@ Quoted from official docs; full quotes in
 | Worker subrequests per invocation (Free) | 50 | One invocation per chunk upload; do not batch a whole lecture into one request. |
 | HTTP-triggered wall clock | no hard limit while client connected | A long provider call is allowed. |
 | `ReadableStream` as outbound body | chunked encoding, no `Content-Length` | Provider compatibility is the open question, not Cloudflare capability. |
-| `FixedLengthStream` as outbound body | runtime sets `Content-Length` | Fallback if a provider rejects chunked uploads. |
+| `FixedLengthStream` as outbound body | runtime sets `Content-Length` | Documented capability, but the current Worker does not use it; the 411 fallback sends a buffered `Uint8Array`. |
 | Rate limiting rules (Free) | 1 rule, Path/Verified Bot fields, IP counting, 10 s window | Login throttling is coarse on Free; document it as best-effort. |
 
 Also verified: GitHub Pages cannot send COOP/COEP, so the single-thread core and

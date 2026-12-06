@@ -5,7 +5,10 @@ import type { FfmpegProgress, FfmpegService } from './ffmpeg';
 import { fileExtension } from './metadata';
 
 export class AudioExtractionError extends Error {
-  constructor(message: string, override readonly cause?: unknown) {
+  constructor(
+    message: string,
+    override readonly cause?: unknown,
+  ) {
     super(message);
     this.name = 'AudioExtractionError';
   }

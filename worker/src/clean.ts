@@ -113,11 +113,16 @@ export async function handleClean(
   const started = (deps.now ?? Date.now)();
   const model = env.GEMINI_MODEL?.trim() || DEFAULT_GEMINI_MODEL;
   const base =
-    env.ALLOW_DEV_UPSTREAM === '1' && env.GEMINI_BASE_URL ? env.GEMINI_BASE_URL : DEFAULT_GEMINI_BASE;
+    env.ALLOW_DEV_UPSTREAM === '1' && env.GEMINI_BASE_URL
+      ? env.GEMINI_BASE_URL
+      : DEFAULT_GEMINI_BASE;
   const url = `${base}/v1beta/models/${encodeURIComponent(model)}:generateContent`;
 
   const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(new Error('timeout')), deps.timeoutMs ?? 120_000);
+  const timeout = setTimeout(
+    () => controller.abort(new Error('timeout')),
+    deps.timeoutMs ?? 120_000,
+  );
   const signal =
     typeof AbortSignal.any === 'function'
       ? AbortSignal.any([request.signal, controller.signal])
@@ -136,7 +141,9 @@ export async function handleClean(
         contents: [
           {
             role: 'user',
-            parts: [{ text: buildUserPrompt(parsed.data.text, parsed.data.context, parsed.data.dialect) }],
+            parts: [
+              { text: buildUserPrompt(parsed.data.text, parsed.data.context, parsed.data.dialect) },
+            ],
           },
         ],
         generationConfig: {
@@ -161,7 +168,8 @@ export async function handleClean(
     const status = response.status;
     await response.body?.cancel().catch(() => undefined);
     const retryAfterRaw = response.headers.get('retry-after');
-    const retryAfter = retryAfterRaw && /^\d+$/.test(retryAfterRaw) ? Number(retryAfterRaw) : undefined;
+    const retryAfter =
+      retryAfterRaw && /^\d+$/.test(retryAfterRaw) ? Number(retryAfterRaw) : undefined;
     const code: ErrorCode =
       status === 401 || status === 403
         ? 'provider_auth_failed'
@@ -170,14 +178,23 @@ export async function handleClean(
           : status >= 500
             ? 'provider_unavailable'
             : 'provider_bad_request';
-    throw new HttpError(code === 'provider_rate_limited' ? 429 : status >= 500 ? 503 : 502, code, undefined, retryAfter);
+    throw new HttpError(
+      code === 'provider_rate_limited' ? 429 : status >= 500 ? 503 : 502,
+      code,
+      undefined,
+      retryAfter,
+    );
   }
 
   let payload: GeminiResponse;
   try {
     payload = (await response.json()) as GeminiResponse;
   } catch {
-    throw new HttpError(502, 'provider_invalid_response', 'The clean-up provider returned invalid JSON.');
+    throw new HttpError(
+      502,
+      'provider_invalid_response',
+      'The clean-up provider returned invalid JSON.',
+    );
   }
 
   const blockReason = payload.promptFeedback?.blockReason;
@@ -194,7 +211,11 @@ export async function handleClean(
     .trim();
 
   if (!text) {
-    throw new HttpError(502, 'provider_invalid_response', 'The clean-up provider returned no text.');
+    throw new HttpError(
+      502,
+      'provider_invalid_response',
+      'The clean-up provider returned no text.',
+    );
   }
 
   const result: CleanSuccessResponse = {

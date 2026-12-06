@@ -93,9 +93,12 @@ export function validatePlan(plan: PlannedChunk[], durationSeconds: number): str
   for (const [position, chunk] of plan.entries()) {
     if (chunk.index !== expectedIndex) problems.push(`Chunk index ${chunk.index} out of order.`);
     expectedIndex += 1;
-    if (!(chunk.end > chunk.start)) problems.push(`Chunk ${chunk.index} has a non-positive duration.`);
-    if (chunk.end > durationSeconds + 0.5) problems.push(`Chunk ${chunk.index} ends past the audio.`);
-    if (position === 0 && chunk.start > 0.5) problems.push('The first chunk does not start at zero.');
+    if (!(chunk.end > chunk.start))
+      problems.push(`Chunk ${chunk.index} has a non-positive duration.`);
+    if (chunk.end > durationSeconds + 0.5)
+      problems.push(`Chunk ${chunk.index} ends past the audio.`);
+    if (position === 0 && chunk.start > 0.5)
+      problems.push('The first chunk does not start at zero.');
     if (position > 0) {
       const previous = plan[position - 1];
       if (previous && chunk.start > previous.end + 0.5) {

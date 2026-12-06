@@ -1,9 +1,12 @@
 # Provider and Audio Validation
 
-Living document for Phase 0. Every number below was measured on this machine with
-synthetic fixtures unless it is explicitly marked as a provider claim.
+Living document for provider and audio validation. It started as the Phase 0
+record; it now also states what the implemented client/Worker actually do, so a
+claim here never drifts from the code. Every number below was measured on this
+machine with synthetic fixtures unless it is explicitly marked as a provider
+claim.
 
-- Last updated: 2026-12-04
+- Last updated: 2026-12-06
 - Machine: Windows, Node 24.18.0, npm 11.16.0, 14.9 GiB RAM
 - Harnesses: `spikes/audio-benchmark/`, `spikes/ffmpeg-browser/`, `spikes/worker-proxy/`
 - Evidence: `docs/evidence/` (JSON + markdown), `docs/DECISIONS.md` (ADRs)
@@ -24,7 +27,7 @@ Status legend: **Proven** = measured here with a reproducible command.
 | Language for Arabic-dominant audio | `ar` | `ar` |
 | Accepted formats | flac, mp3, mpeg, mpga, ogg, wav | flac, mp3, mp4, mpeg, mpga, m4a, ogg, wav, webm |
 | Documented file cap | 25 MB | 25 MB (free tier), 100 MB (dev tier) |
-| Max audio duration | **not documented** | 25 MB cap is the practical limit |
+| Max audio duration | **not documented**; 15 min accepted live on a synthetic chunk | 25 MB cap is the practical limit |
 | Timestamps | none | `verbose_json` with `segment` / `word` |
 | Prompt hint | not part of the Arabic model request | up to 224 tokens |
 | Response shape (json) | `{ "text": "..." }` | `{ "text": "..." }` |
@@ -39,15 +42,18 @@ Quota figures observed on the same date are recorded in `docs/DECISIONS.md`
 must show "unknown" whenever a provider exposes no quota endpoint.
 
 ### 1.1 Still unproven
-- Whether Cohere accepts a 15-minute, ~5.4 MB MP3 request. The 25 MB *file* limit
-  is not a duration guarantee. Fallback ladder to test: 10 min, 8 min, 5–6 min.
+- Whether the **Worker's chunked** multipart request (no outgoing `Content-Length`)
+  is accepted by Cohere/Groq. The live smoke used Node `FormData` (known length);
+  only the field-order contract and the 15-minute duration were exercised.
 - Whether Groq bills/behaves as expected at the chosen chunk length (10 s minimum
   billed duration matters for the final short chunk).
 - Any real Arabic accuracy comparison (48 / 64 kbps / FLAC, Cohere vs Groq).
 
-**Decision:** keep 15 minutes / 8 s overlap as the *initial configurable default*,
-but do not call it validated until the live duration test passes. The client must
-be able to shrink the chunk length without code changes.
+**Decision:** keep 15 minutes / 8 s overlap as the configurable default. The live
+duration test on a synthetic 15-minute chunk passed on 2026-12-04 for both
+providers (`docs/evidence/live-provider-smoke-2026-12-04.md`), but that is not a
+real-lecture accuracy validation; re-check on real audio in Phase 10. The client
+must still be able to shrink the chunk length without code changes.
 
 ---
 
@@ -90,8 +96,10 @@ Consequences:
   margin under the 24,000,000-byte guard and the provider 25 MB cap.
 - FLAC at 16 kHz mono stays under 24 MB for 15 minutes even on noise (21.3 MB),
   but the margin is thin and real speech with music or room tone could exceed it.
-  FLAC therefore needs a per-chunk size check and re-split before upload, not a
-  fixed assumption.
+  FLAC therefore needs a per-chunk size check. The current client **hard-rejects**
+  an oversized converted chunk (`ChunkTooLargeError`, non-retryable) and does
+  **not** re-split automatically. Settings are snapshotted per job, so the user
+  must start a new job with a lower chunk length or a smaller profile.
 - **Default profile: 16 kHz mono MP3 48 kbps.** It is the smallest, it is
   accepted by both providers, and it leaves headroom for a longer chunk if the
   live duration test allows one. 64 kbps and FLAC remain benchmark options.
@@ -173,9 +181,11 @@ MEMFS) is invisible to it. No ceiling is claimed. Phase 3 should feed FFmpeg fro
 `performance.measureUserAgentSpecificMemory()` where available.
 
 Known limitations recorded there: one browser and one machine; synthetic audio;
-Firefox/Safari untested; multi-track MP4 selection unimplemented; per-chunk seek
-cost grows with chunk index, so a single decode-and-split pass may beat
-extract-per-chunk and should be benchmarked in Phase 3.
+Firefox/Safari untested; multi-track selection has no UI (the extractor supports
+`-map 0:a:N`, but the app always passes no track index, so FFmpeg uses the
+default audio stream); per-chunk seek cost grows with chunk index, so a single
+decode-and-split pass may beat extract-per-chunk and should be benchmarked in
+Phase 3.
 
 ---
 
@@ -193,12 +203,13 @@ Implementation choices under test:
    larger body through.
 4. Multipart envelope built as head + audio stream + tail, with a random
    boundary and CRLF framing identical to RFC 7578.
-5. Two outgoing modes:
+5. Two outgoing modes, but only one is automatic:
    - **stream** — generic `ReadableStream`, so the runtime sends
-     `Transfer-Encoding: chunked`;
-   - **fixed** — `FixedLengthStream` with a length computed as
-     `head + declared audio size + tail`, so the provider receives a real
-     `Content-Length`.
+     `Transfer-Encoding: chunked` (default);
+   - **fixed (411 fallback only)** — after an upstream answers `411 Length
+     Required`, the Worker reads the remaining capped audio into a `Uint8Array`
+     once, assembles the whole multipart body, and sends it with a real
+     `Content-Length`. It does **not** use `FixedLengthStream`.
 6. Fixed provider URLs/models/languages; only the dev spike honours an
    `UPSTREAM_BASE` override, and only when `ALLOW_DEV_UPSTREAM === "1"`.
 
@@ -206,7 +217,9 @@ Cloudflare platform facts that constrain this (verified 2026-12-04, see
 `docs/evidence/cloudflare-platform-verification.md`): Free plan CPU 10 ms per
 request, 128 MB memory, 100 MB request body, 50 subrequests, no hard wall-clock
 limit while the client is connected; a generic `ReadableStream` body is sent
-chunked while `FixedLengthStream` sets `Content-Length`.
+chunked while `FixedLengthStream` sets `Content-Length`. The current Worker uses
+the chunked path by default and the buffered `Uint8Array` for the 411 fallback;
+it does not use `FixedLengthStream`.
 
 Results: end-to-end run completed via `node integration.mjs` on 2026-12-04 (Workerd 1.20261201.1, Wrangler 4.171.0, Vitest 5.1.2). The final run scored **10 passed, 0 failed** (see the results table below).
 
@@ -231,17 +244,18 @@ Current interpretation: streaming mode (generic `ReadableStream`) is **verified 
 
 ### 4.1 Decision rule (pre-registered, to avoid post-hoc rationalisation)
 
-- If Cohere and Groq both accept the chunked (unknown-length) multipart request,
-  ship the **stream** path. It keeps Worker CPU and memory minimal, which matters
-  because the Free plan allows only 10 ms of CPU per request.
-- If a provider rejects chunked uploads, switch that provider to the **fixed**
-  path. It still never decodes or hashes the audio; the only extra cost is that
-  the client must send an accurate `Content-Length`, which the browser does for a
-  `Blob` body.
-- Only if both fail, consider buffering the already-validated ≤24 MB body. That
-  is a documented fallback, not the default, and it must be justified with the
-  exact upstream error.
-- A length mismatch in fixed mode must fail the request; it must never silently
+- The **stream** path is the default and the shipped path. It keeps Worker CPU
+  and memory minimal, which matters because the Free plan allows only 10 ms of
+  CPU per request.
+- If a provider answers `411 Length Required`, the Worker retries **once** with
+  the **fixed** path: it buffers the remaining already-capped ≤24 MB body into a
+  `Uint8Array` and sends a real `Content-Length`. It still never decodes or hashes
+  the audio; the cost is one buffered copy and a second attempt.
+- Buffering is therefore 411-only and bounded, not a general retry mechanism.
+  The Worker does not re-send other failures; the client queue retries only
+  transient codes (429, selected 5xx, pre-upload connection failures) with
+  backoff, and treats a post-upload timeout as an unknown outcome.
+- A length mismatch in fixed mode fails the request; it must never silently
   truncate or pad audio.
 
 ### 4.2 Still unproven
@@ -259,15 +273,15 @@ Current interpretation: streaming mode (generic `ReadableStream`) is **verified 
 
 | Question | Status | How it gets closed |
 |---|---|---|
-| Cohere 15-minute request accepted? | Unproven | live test with credentials |
-| Fallback chunk duration if not | Unproven | test 10 / 8 / 5–6 min |
+| Cohere 15-minute request accepted? | Proven live (synthetic chunk) | `docs/evidence/live-provider-smoke-2026-12-04.md` |
+| Fallback chunk duration if not | Not needed for the tested 15-minute chunk | re-test on real lecture audio |
 | 48 kbps vs 64 kbps vs FLAC Arabic accuracy | Unproven | Phase 10 WER benchmark |
 | Cohere vs Groq accuracy (Egyptian, MSA, code-switch) | Unproven | Phase 10 |
 | 100 MB / 120 min in browser | Proven (one browser) | `docs/evidence/ffmpeg-browser-spike.md` |
 | FFmpeg core under a Pages subpath | Proven | same file, Finding 2 |
 | WASM peak memory ceiling | Unproven | Phase 3 measurement |
-| Chunked multipart accepted upstream | Unproven | live test with credentials |
-| Provider accepts a 5.4 MB chunk | Unproven | live test with credentials |
+| Chunked multipart accepted upstream | Unproven | live Worker upload with credentials |
+| Provider accepts a 5.4 MB chunk | Proven live (synthetic) | same live smoke evidence |
 | Worker CPU under 10 ms for a real upload | Unproven | deploy a test Worker |
 | Gemini clean-up free-tier data terms | Documented | ADR-005: default off + warning |
 

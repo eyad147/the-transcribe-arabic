@@ -16,6 +16,10 @@
 - `audio_too_large` / `text_too_large`: chunk > `24_000_000` bytes (or clean-up text > cap). Lower
   chunk seconds / use MP3-48 profile; never retry 413 unchanged. Worker validates declared
   Content-Length AND counted bytes; client also checks output size before upload.
+- A converted chunk above `24_000_000` bytes is rejected **locally before upload**
+  (`ChunkTooLargeError`, non-retryable). The app does **not** automatically re-split it. Settings are
+  snapshotted per job, so retrying the same chunk reuses the same size/profile; start a new job with
+  a lower chunk length or a smaller profile instead.
 
 ## 429 rate limited
 - `provider_rate_limited` + `Retry-After`. The app retries transient 429 with capped backoff +
@@ -25,6 +29,9 @@
 
 ## Provider errors (5xx / timeout / network)
 - `provider_*` mapped to safe codes; raw secrets never returned.
+- **411 Length Required:** the Worker automatically retries once with a buffered fixed-length
+  multipart body (≤24 MB) and a real `Content-Length`. This is the Worker's only automatic re-send;
+  it does not use `FixedLengthStream`.
 - **Unknown outcome:** `provider_timeout`/`provider_network_error` **after upload** → chunk marked
   `unknown`. The provider **may** have processed it; retry could double-charge. The app does NOT
   auto-retry these; inspect your provider dashboard before "Retry failed chunks". Chunk results
@@ -41,14 +48,18 @@
 
 ## IndexedDB quota / persistence
 - `StorageQuotaError` / `quota`: job data (chunks, transcripts, optional recording copy, usage)
-  exceeds browser quota. Free space; **disable "Keep a local copy"**; delete old jobs;
-  `navigator.storage.persist()` is requested. Handle quota errors; not unlimited storage.
+  exceeds browser quota. Free space; **disable "Keep a local copy"**; delete old jobs.
+- `navigator.storage.persist()` is requested **best-effort** when the database opens
+  (`AppDatabase.open`); the browser may deny it (private mode, heuristics), so it is **not** a
+  guarantee against eviction. Settings shows the browser's usage/quota estimate when available.
 - After reload, if source missing: reselect the **same** file; fingerprint verified; completed
   chunks are not retranscribed. Private/incognito may block IndexedDB.
 
 ## Multi-track video / audio track
-- `FFmpeg could not find an audio stream`: pick a track with audio; multi-track video — choose the
-  correct track where offered; otherwise convert locally first. First track is not silently assumed.
+- `FFmpeg could not find an audio stream`: the app currently passes no track index, so FFmpeg uses
+  the container's default audio stream. **No track picker is wired in the UI yet** (the extractor
+  has `-map 0:a:N` support, but nothing selects a track). If the default track is wrong or missing,
+  extract/convert the desired track with an external FFmpeg first, then upload that audio file.
 
 ## Partial results
 - Failed/unknown chunks: completed chunks preserved; **Export partial transcript** /

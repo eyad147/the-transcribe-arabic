@@ -88,7 +88,9 @@ export function LoginView({ initialApiBaseUrl, onSignIn, onCheckHealth }: LoginV
               autoComplete="current-password"
               required
             />
-            <span className="hint">Sent once over HTTPS to receive a short-lived signed session.</span>
+            <span className="hint">
+              Sent once over HTTPS to receive a short-lived signed session.
+            </span>
           </label>
 
           {error ? <Notice tone="error">{error}</Notice> : null}
@@ -99,7 +101,12 @@ export function LoginView({ initialApiBaseUrl, onSignIn, onCheckHealth }: LoginV
               {busy ? 'Signing in…' : 'Sign in'}
             </button>
             {onCheckHealth ? (
-              <button className="btn" type="button" onClick={() => void checkHealth()} disabled={busy}>
+              <button
+                className="btn"
+                type="button"
+                onClick={() => void checkHealth()}
+                disabled={busy}
+              >
                 Check connection
               </button>
             ) : null}

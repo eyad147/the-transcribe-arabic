@@ -15,6 +15,11 @@ export function isSupportedSource(file: File): boolean {
 
 const VIDEO_EXTENSIONS = new Set(['.mp4', '.m4v', '.mov', '.webm', '.mkv']);
 
+/** True for containers that may carry a video stream and several audio tracks. */
+export function isVideoSource(file: File): boolean {
+  return file.type.startsWith('video/') || VIDEO_EXTENSIONS.has(fileExtension(file.name));
+}
+
 export interface SourceValidation {
   errors: string[];
   warnings: string[];
@@ -101,7 +106,7 @@ export function probeMediaMetadata(file: File): Promise<MediaMetadata> {
     element.preload = 'metadata';
     element.muted = true;
     element.src = url;
-    if (VIDEO_EXTENSIONS.has(fileExtension(file.name)) || file.type.startsWith('video/')) {
+    if (isVideoSource(file)) {
       element.load();
     }
   });
@@ -113,7 +118,9 @@ export async function fingerprintFile(file: File): Promise<string> {
   const head = new Uint8Array(await file.slice(0, Math.min(slice, file.size)).arrayBuffer());
   const tailStart = Math.max(0, file.size - slice);
   const tail = new Uint8Array(await file.slice(tailStart).arrayBuffer());
-  const header = new TextEncoder().encode(`${file.name}\u0000${file.size}\u0000${file.lastModified}\u0000`);
+  const header = new TextEncoder().encode(
+    `${file.name}\u0000${file.size}\u0000${file.lastModified}\u0000`,
+  );
   const combined = new Uint8Array(header.byteLength + head.byteLength + tail.byteLength);
   combined.set(header, 0);
   combined.set(head, header.byteLength);

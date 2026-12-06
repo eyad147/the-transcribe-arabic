@@ -161,10 +161,14 @@ export class ApiClient {
   }
 
   health(): Promise<HealthResponse> {
-    return this.request<HealthResponse>('/api/health', { method: 'GET' }, {
-      timeoutMs: TIMEOUTS.capabilities,
-      auth: false,
-    });
+    return this.request<HealthResponse>(
+      '/api/health',
+      { method: 'GET' },
+      {
+        timeoutMs: TIMEOUTS.capabilities,
+        auth: false,
+      },
+    );
   }
 
   async login(password: string): Promise<AuthSessionSuccessResponse> {
@@ -180,10 +184,14 @@ export class ApiClient {
   }
 
   capabilities(): Promise<CapabilitiesResponse> {
-    return this.request<CapabilitiesResponse>('/api/capabilities', { method: 'GET' }, {
-      timeoutMs: TIMEOUTS.capabilities,
-      auth: true,
-    });
+    return this.request<CapabilitiesResponse>(
+      '/api/capabilities',
+      { method: 'GET' },
+      {
+        timeoutMs: TIMEOUTS.capabilities,
+        auth: true,
+      },
+    );
   }
 
   transcribe(input: TranscribeInput): Promise<TranscribeSuccessResponse> {

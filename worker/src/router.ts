@@ -37,7 +37,11 @@ export interface RouterDeps extends HandlerDeps {
 
 const MAX_AUTH_BODY_BYTES = 4 * 1024;
 
-async function readBodyText(request: Request, maxBytes: number, code: 'text_too_large' | 'invalid_request') {
+async function readBodyText(
+  request: Request,
+  maxBytes: number,
+  code: 'text_too_large' | 'invalid_request',
+) {
   const declared = request.headers.get('content-length');
   if (declared && /^\d+$/.test(declared) && Number(declared) > maxBytes) {
     throw new HttpError(413, code, 'The request body is too large.');
@@ -61,7 +65,11 @@ async function requireSession(request: Request, env: Env): Promise<void> {
   }
 }
 
-async function handleSession(request: Request, env: Env, cors: Record<string, string>): Promise<Response> {
+async function handleSession(
+  request: Request,
+  env: Env,
+  cors: Record<string, string>,
+): Promise<Response> {
   if (!env.APP_PASSWORD || !env.SESSION_SIGNING_SECRET) {
     throw new HttpError(503, 'server_error', 'Authentication is not configured on this Worker.');
   }
@@ -72,7 +80,12 @@ async function handleSession(request: Request, env: Env, cors: Record<string, st
     try {
       const result = await env.LOGIN_RATE_LIMITER.limit({ key: 'app-login' });
       if (!result.success) {
-        throw new HttpError(429, 'rate_limited', 'Too many sign-in attempts. Try again shortly.', 60);
+        throw new HttpError(
+          429,
+          'rate_limited',
+          'Too many sign-in attempts. Try again shortly.',
+          60,
+        );
       }
     } catch (error) {
       if (error instanceof HttpError) throw error;
@@ -146,7 +159,11 @@ export async function handleRequest(
   const allowedOrigins = resolveAllowedOrigins(env);
 
   if (!isOriginAllowed(origin, allowedOrigins)) {
-    return errorResponse(new HttpError(403, 'origin_not_allowed'), requestId, corsHeaders(null, allowedOrigins));
+    return errorResponse(
+      new HttpError(403, 'origin_not_allowed'),
+      requestId,
+      corsHeaders(null, allowedOrigins),
+    );
   }
   const cors = corsHeaders(origin, allowedOrigins);
 

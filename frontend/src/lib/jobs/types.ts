@@ -3,13 +3,7 @@ import type { MergeDiagnostic, MergeFlag } from '../merge/merge';
 import type { TimedSegment } from '../export/srt';
 
 export type JobStatus =
-  | 'queued'
-  | 'processing'
-  | 'paused'
-  | 'completed'
-  | 'failed'
-  | 'cancelled'
-  | 'needs-review';
+  'queued' | 'processing' | 'paused' | 'completed' | 'failed' | 'cancelled' | 'needs-review';
 
 export type ChunkStatus = 'pending' | 'processing' | 'completed' | 'failed' | 'unknown';
 
@@ -31,7 +25,7 @@ export interface SourceMetadata {
   durationSeconds: number;
   hasVideo: boolean;
   extension: string;
-  /** Chosen audio stream; null until probed or when only one track exists. */
+  /** Chosen audio stream (`-map 0:a:N`); null uses the container's default track. */
   trackIndex: number | null;
   audioTracks: AudioTrackInfo[];
   /** Cheap content fingerprint: hash of size + name + first/last bytes. */

@@ -75,7 +75,12 @@ export function streamMultipartBody(
 ): ReadableStream<Uint8Array> {
   const fieldName = input.fileFieldName ?? 'file';
   const head = concat(input.fields.map(([name, value]) => fieldPart(input.boundary, name, value)));
-  const preamble = fileHeader(input.boundary, fieldName, input.file.filename, input.file.contentType);
+  const preamble = fileHeader(
+    input.boundary,
+    fieldName,
+    input.file.filename,
+    input.file.contentType,
+  );
   const tail = closingPart(input.boundary);
   const source = input.file.data;
 
@@ -133,10 +138,7 @@ export interface ByteCounter {
 }
 
 /** Passes bytes through while enforcing a hard cap. */
-export function limitBytes(
-  source: ReadableStream<Uint8Array>,
-  maxBytes: number,
-): ByteCounter {
+export function limitBytes(source: ReadableStream<Uint8Array>, maxBytes: number): ByteCounter {
   let total = 0;
   let overflow = false;
   const stream = source.pipeThrough(

@@ -53,14 +53,18 @@ describe('chunk planner', () => {
   });
 
   it('rejects invalid input', () => {
-    expect(() => planChunks({ durationSeconds: 0, chunkSeconds: 900, overlapSeconds: 8 })).toThrow(PlanError);
-    expect(() => planChunks({ durationSeconds: 100, chunkSeconds: 0, overlapSeconds: 0 })).toThrow(PlanError);
-    expect(() => planChunks({ durationSeconds: 100, chunkSeconds: 60, overlapSeconds: 60 })).toThrow(
+    expect(() => planChunks({ durationSeconds: 0, chunkSeconds: 900, overlapSeconds: 8 })).toThrow(
       PlanError,
     );
-    expect(() => planChunks({ durationSeconds: 100, chunkSeconds: 60, overlapSeconds: -1 })).toThrow(
+    expect(() => planChunks({ durationSeconds: 100, chunkSeconds: 0, overlapSeconds: 0 })).toThrow(
       PlanError,
     );
+    expect(() =>
+      planChunks({ durationSeconds: 100, chunkSeconds: 60, overlapSeconds: 60 }),
+    ).toThrow(PlanError);
+    expect(() =>
+      planChunks({ durationSeconds: 100, chunkSeconds: 60, overlapSeconds: -1 }),
+    ).toThrow(PlanError);
     expect(() => planChunks({ durationSeconds: 100, chunkSeconds: 30, overlapSeconds: 0 })).toThrow(
       PlanError,
     );

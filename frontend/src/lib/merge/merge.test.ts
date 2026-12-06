@@ -122,11 +122,16 @@ describe('Arabic-aware overlap merging', () => {
   });
 
   it('records diagnostics for each adjacent pair', () => {
-    const result = mergeTranscripts(chunks('ألف باء تاء ثاء', 'ثاء جيم حاء خاء', 'خاء دال ذال راء'), {
-      ...OPTIONS,
-      minMatchTokens: 1,
-    });
+    const result = mergeTranscripts(
+      chunks('ألف باء تاء ثاء', 'ثاء جيم حاء خاء', 'خاء دال ذال راء'),
+      {
+        ...OPTIONS,
+        minMatchTokens: 1,
+      },
+    );
     expect(result.diagnostics).toHaveLength(2);
-    expect(result.diagnostics.every((diagnostic) => diagnostic.expectedOverlapTokens > 0)).toBe(true);
+    expect(result.diagnostics.every((diagnostic) => diagnostic.expectedOverlapTokens > 0)).toBe(
+      true,
+    );
   });
 });

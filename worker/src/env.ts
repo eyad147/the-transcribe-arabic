@@ -10,7 +10,7 @@ export interface Env {
   COHERE_API_KEY?: string;
   GROQ_API_KEY?: string;
   GEMINI_API_KEY?: string;
-  /** Overrides the documented stable default model (see docs/PROVIDERS.md). */
+  /** Overrides the documented stable default model (see docs/PROVIDER-AND-AUDIO-VALIDATION.md). */
   GEMINI_MODEL?: string;
   /** Comma-separated exact origins. Local dev origins are added by default. */
   ALLOWED_ORIGINS?: string;

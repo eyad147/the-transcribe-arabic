@@ -41,7 +41,7 @@ describe('clean-up sectioning', () => {
     const first = 'نص القسم الأول.';
     const second = 'نص القسم الثاني.';
     expect(stitchSections([first, second])).toBe(`${first}\n\n${second}`);
-    expect(stitchSections(['  ', '']) ).toBe('');
+    expect(stitchSections(['  ', ''])).toBe('');
   });
 
   it('returns no sections for blank input', () => {

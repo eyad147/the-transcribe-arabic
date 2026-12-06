@@ -106,8 +106,8 @@ describe('request schemas', () => {
   it('validates clean-up payloads', () => {
     expect(cleanRequestSchema.safeParse({ text: 'a'.repeat(40) }).success).toBe(true);
     expect(cleanRequestSchema.safeParse({ text: 'short' }).success).toBe(false);
-    expect(cleanRequestSchema.safeParse({ text: 'a'.repeat(40), context: 'x'.repeat(2001) }).success).toBe(
-      false,
-    );
+    expect(
+      cleanRequestSchema.safeParse({ text: 'a'.repeat(40), context: 'x'.repeat(2001) }).success,
+    ).toBe(false);
   });
 });

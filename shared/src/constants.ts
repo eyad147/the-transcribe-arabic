@@ -101,7 +101,8 @@ export const PROVIDER_CAPABILITIES: Record<ProviderId, ProviderCapabilities> = {
     id: 'cohere',
     label: 'Cohere Arabic',
     timestamps: false,
-    description: 'Arabic-first, multidialectal, handles Arabic-English code-switching. No timestamps.',
+    description:
+      'Arabic-first, multidialectal, handles Arabic-English code-switching. No timestamps.',
   },
   groq: {
     id: 'groq',

@@ -7,7 +7,8 @@ import react from '@vitejs/plugin-react';
  * changes. Development stays at the origin root.
  */
 export default defineConfig(({ mode }) => {
-  const base = process.env.VITE_BASE_PATH ?? (mode === 'production' ? '/the-transcribe-arabic/' : '/');
+  const base =
+    process.env.VITE_BASE_PATH ?? (mode === 'production' ? '/the-transcribe-arabic/' : '/');
   return {
     base,
     plugins: [react()],

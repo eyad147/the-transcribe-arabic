@@ -27,7 +27,10 @@ describe('session tokens', () => {
     const [version, payload, signature] = token.split('.') as [string, string, string];
     const decoded = JSON.parse(atob(payload.replace(/-/g, '+').replace(/_/g, '/')));
     decoded.exp += 99999;
-    const forgedPayload = btoa(JSON.stringify(decoded)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+    const forgedPayload = btoa(JSON.stringify(decoded))
+      .replace(/\+/g, '-')
+      .replace(/\//g, '_')
+      .replace(/=+$/, '');
     const result = await verifySessionToken(`${version}.${forgedPayload}.${signature}`, SECRET);
     expect(result.ok).toBe(false);
     if (!result.ok) expect(result.reason).toBe('bad_signature');
@@ -78,7 +81,9 @@ describe('credentials', () => {
   });
 
   it('parses bearer headers strictly', () => {
-    expect(parseBearerToken('Bearer abcdefghijklmnopqrstuvwxyz')).toBe('abcdefghijklmnopqrstuvwxyz');
+    expect(parseBearerToken('Bearer abcdefghijklmnopqrstuvwxyz')).toBe(
+      'abcdefghijklmnopqrstuvwxyz',
+    );
     expect(parseBearerToken('bearer short')).toBeNull();
     expect(parseBearerToken('Basic abcdefghijklmnopqrstuvwxyz')).toBeNull();
     expect(parseBearerToken(null)).toBeNull();

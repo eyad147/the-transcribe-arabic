@@ -126,7 +126,8 @@ export default function App() {
         if (!cancelled) setCapabilities(response);
       })
       .catch((caught: unknown) => {
-        if (!cancelled) setCapabilitiesError(errorMessage(caught, 'Could not load Worker capabilities.'));
+        if (!cancelled)
+          setCapabilitiesError(errorMessage(caught, 'Could not load Worker capabilities.'));
       });
     return () => {
       cancelled = true;
@@ -235,6 +236,7 @@ export default function App() {
         <DashboardView
           db={db}
           api={api}
+          ffmpeg={ffmpegService}
           settings={settings}
           capabilities={capabilities}
           refreshKey={refreshKey}
@@ -286,12 +288,7 @@ export default function App() {
       ) : null}
 
       {route.name === 'settings' ? (
-        <SettingsView
-          db={db}
-          settings={settings}
-          onSave={handleSaveSettings}
-          onClearedAll={bump}
-        />
+        <SettingsView db={db} settings={settings} onSave={handleSaveSettings} onClearedAll={bump} />
       ) : null}
     </div>
   );

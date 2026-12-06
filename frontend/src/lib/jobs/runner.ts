@@ -1,5 +1,6 @@
 import { createOpaqueId, isRetryableError, type ProviderId } from '@alt/shared';
 import { ApiError } from '../api/client';
+import { ChunkTooLargeError } from '../audio/converter';
 import { mergeTranscripts } from '../merge/merge';
 import type { PlannedChunk } from '../audio/plan';
 import type {
@@ -234,7 +235,9 @@ export class TranscriptionRunner {
 
     const existing = await this.store.listChunks(this.job.id);
     const byIndex = new Map(existing.map((chunk) => [chunk.index, chunk]));
-    this.chunks = this.plan.map((planned) => byIndex.get(planned.index) ?? newChunk(this.job.id, planned, this.now()));
+    this.chunks = this.plan.map(
+      (planned) => byIndex.get(planned.index) ?? newChunk(this.job.id, planned, this.now()),
+    );
     this.recount();
 
     this.job.status = 'processing';
@@ -271,7 +274,7 @@ export class TranscriptionRunner {
       chunk.error = {
         code: 'audio_extraction_failed',
         message: error instanceof Error ? error.message : 'Audio conversion failed.',
-        retryable: true,
+        retryable: error instanceof ChunkTooLargeError ? false : true,
       };
       chunk.updatedAt = this.now();
       this.recount();
@@ -332,7 +335,11 @@ export class TranscriptionRunner {
         const apiError =
           error instanceof ApiError
             ? error
-            : new ApiError(0, 'provider_network_error', error instanceof Error ? error.message : 'Transcription failed.');
+            : new ApiError(
+                0,
+                'provider_network_error',
+                error instanceof Error ? error.message : 'Transcription failed.',
+              );
 
         if (this.cancelled) {
           chunk.status = 'pending';
@@ -373,7 +380,8 @@ export class TranscriptionRunner {
           };
         }
 
-        const canRetry = isRetryableError(apiError.code) && chunk.attempts < this.maxAttempts && !this.fatal;
+        const canRetry =
+          isRetryableError(apiError.code) && chunk.attempts < this.maxAttempts && !this.fatal;
         if (!canRetry) {
           chunk.status = 'failed';
           chunk.error = {
@@ -407,7 +415,9 @@ export class TranscriptionRunner {
 
   private async finalize(): Promise<void> {
     this.recount();
-    const completed = this.chunks.filter((chunk) => chunk.status === 'completed' && chunk.text !== null);
+    const completed = this.chunks.filter(
+      (chunk) => chunk.status === 'completed' && chunk.text !== null,
+    );
     const existing = await this.store.getTranscript(this.job.id);
 
     if (completed.length > 0) {
@@ -479,11 +489,37 @@ export class TranscriptionRunner {
   }
 }
 
+/**
+ * Resets a single interrupted chunk so only that chunk is retried on the next
+ * run. Completed chunks (and their transcripts) are left untouched. Returns the
+ * updated chunk, or null when the chunk is missing or not in a retryable state.
+ */
+export async function resetChunk(
+  store: JobStore,
+  jobId: string,
+  chunkIndex: number,
+): Promise<ChunkRecord | null> {
+  const chunks = await store.listChunks(jobId);
+  const chunk = chunks.find((entry) => entry.index === chunkIndex);
+  if (!chunk) return null;
+  if (chunk.status !== 'failed' && chunk.status !== 'unknown' && chunk.status !== 'processing') {
+    return null;
+  }
+  chunk.status = 'pending';
+  chunk.attempts = 0;
+  chunk.error = null;
+  chunk.unknownOutcome = false;
+  chunk.updatedAt = Date.now();
+  await store.putChunk(chunk);
+  return chunk;
+}
+
 /** Clears failure state on every failed chunk before a fresh run. */
 export async function resetFailedChunks(store: JobStore, jobId: string): Promise<ChunkRecord[]> {
   const chunks = await store.listChunks(jobId);
   const reset = chunks.filter(
-    (chunk) => chunk.status === 'failed' || chunk.status === 'unknown' || chunk.status === 'processing',
+    (chunk) =>
+      chunk.status === 'failed' || chunk.status === 'unknown' || chunk.status === 'processing',
   );
   for (const chunk of reset) {
     chunk.status = 'pending';

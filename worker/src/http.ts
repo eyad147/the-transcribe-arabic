@@ -26,11 +26,17 @@ export function jsonResponse(
   });
 }
 
-export function errorResponse(error: HttpError, requestId: string, cors: Record<string, string>): Response {
+export function errorResponse(
+  error: HttpError,
+  requestId: string,
+  cors: Record<string, string>,
+): Response {
   const payload: ApiError = {
     code: error.code,
     ...(error.message ? { message: error.message } : {}),
-    ...(error.retryAfterSeconds !== undefined ? { retryAfterSeconds: error.retryAfterSeconds } : {}),
+    ...(error.retryAfterSeconds !== undefined
+      ? { retryAfterSeconds: error.retryAfterSeconds }
+      : {}),
     requestId,
   };
   const headers: Record<string, string> = { ...cors, ...JSON_HEADERS, 'cache-control': 'no-store' };
@@ -56,7 +62,10 @@ export function resolveAllowedOrigins(env: Env): string[] {
   return [...new Set([...configured, ...defaults])];
 }
 
-export function corsHeaders(origin: string | null, allowedOrigins: string[]): Record<string, string> {
+export function corsHeaders(
+  origin: string | null,
+  allowedOrigins: string[],
+): Record<string, string> {
   const headers: Record<string, string> = {
     vary: 'Origin',
   };

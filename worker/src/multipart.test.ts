@@ -131,7 +131,9 @@ describe('byte limits', () => {
   });
 
   it('bounds in-memory reads', async () => {
-    await expect(readBoundedBytes(toStream(AUDIO), 4)).rejects.toBeInstanceOf(ByteLimitExceededError);
+    await expect(readBoundedBytes(toStream(AUDIO), 4)).rejects.toBeInstanceOf(
+      ByteLimitExceededError,
+    );
     const ok = await readBoundedBytes(toStream(AUDIO), AUDIO.byteLength);
     expect(Array.from(ok)).toEqual(Array.from(AUDIO));
   });

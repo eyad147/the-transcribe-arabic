@@ -26,7 +26,7 @@ Personal, single-user app. Two parts deploy separately.
   (git-ignored; see `.dev.vars.example`).
 - **Secrets** (set with `npx wrangler secret put NAME` or dashboard; never commit):
   `APP_PASSWORD`, `SESSION_SIGNING_SECRET`, `COHERE_API_KEY`, `GROQ_API_KEY`, optional `GEMINI_API_KEY`
-  (+ optional `GEMINI_MODEL`, `ALLOWED_ORIGINS`, `SESSION_TTL_SECONDS`, `APP_VERSION`,
+  (+ optional `GEMINI_MODEL`, `ALLOWED_ORIGINS`, `SESSION_TTL_SECONDS`,
   `ALLOW_DEV_UPSTREAM` — **must be `1`-off in production**; it only enables dev upstream overrides).
 - **Production CORS**: `ALLOWED_ORIGINS` = exact GitHub Pages origin, e.g.
   `https://<user>.github.io` plus any explicit localhost dev origins. CORS is not authentication;

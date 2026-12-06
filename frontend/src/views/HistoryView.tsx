@@ -44,7 +44,11 @@ export function HistoryView({
   }, [load, refreshKey]);
 
   const remove = async (job: TranscriptionJob) => {
-    if (!window.confirm(`Delete “${job.source.name}” and all of its local data? This cannot be undone.`)) {
+    if (
+      !window.confirm(
+        `Delete “${job.source.name}” and all of its local data? This cannot be undone.`,
+      )
+    ) {
       return;
     }
     setBusyId(job.id);
@@ -66,7 +70,9 @@ export function HistoryView({
         <div className="card-head">
           <div>
             <h2>Job history</h2>
-            <p className="muted small">Stored only in this browser’s IndexedDB. Nothing is synced.</p>
+            <p className="muted small">
+              Stored only in this browser’s IndexedDB. Nothing is synced.
+            </p>
           </div>
           <button className="btn btn-primary btn-sm" type="button" onClick={onNewJob}>
             New recording
@@ -76,7 +82,9 @@ export function HistoryView({
         {error ? <Notice tone="error">{error}</Notice> : null}
 
         {jobs.length === 0 ? (
-          <EmptyState title="No saved jobs">Jobs you create appear here and survive a reload.</EmptyState>
+          <EmptyState title="No saved jobs">
+            Jobs you create appear here and survive a reload.
+          </EmptyState>
         ) : (
           <div style={{ overflowX: 'auto' }}>
             <table>
@@ -96,7 +104,8 @@ export function HistoryView({
                     <td>
                       <div className="job-title">{job.source.name}</div>
                       <div className="muted small">
-                        {formatBytes(job.source.size)} · {Math.round(job.source.durationSeconds / 60)} min
+                        {formatBytes(job.source.size)} ·{' '}
+                        {Math.round(job.source.durationSeconds / 60)} min
                       </div>
                     </td>
                     <td className="small muted">{formatDateTime(job.createdAt)}</td>
@@ -110,7 +119,11 @@ export function HistoryView({
                     </td>
                     <td>
                       <div className="row" style={{ gap: '0.3rem' }}>
-                        <button className="btn btn-sm" type="button" onClick={() => onOpenJob(job.id)}>
+                        <button
+                          className="btn btn-sm"
+                          type="button"
+                          onClick={() => onOpenJob(job.id)}
+                        >
                           Open
                         </button>
                         <button

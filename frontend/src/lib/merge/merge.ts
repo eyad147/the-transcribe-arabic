@@ -100,10 +100,7 @@ const LEADING_JOIN_NOISE = /^[\s.,،؛;:!?؟…\-–—]+/u;
  * removed only when the token match is long, complete, and high-confidence.
  * Otherwise both spans are kept and the pair is flagged for manual review.
  */
-export function mergeTranscripts(
-  inputs: MergeChunkInput[],
-  options: MergeOptions,
-): MergeResult {
+export function mergeTranscripts(inputs: MergeChunkInput[], options: MergeOptions): MergeResult {
   const wordsPerSecond = options.wordsPerSecond ?? 2.5;
   const minTokens = options.minMatchTokens ?? 3;
   const minDedupeScore = options.minDedupeScore ?? 0.9;

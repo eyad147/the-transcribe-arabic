@@ -16,7 +16,9 @@ export function normalizeArabic(text: string): string {
 
 /** Strict comparison form: keeps ة/ه distinct. */
 export function normalizeForMatch(text: string): string {
-  return normalizeArabic(text).replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+  return normalizeArabic(text)
+    .replace(/[^\p{L}\p{N}]+/gu, ' ')
+    .trim();
 }
 
 /**

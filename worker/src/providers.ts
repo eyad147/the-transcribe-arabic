@@ -55,7 +55,10 @@ export function providerApiKey(id: ProviderId, env: Env): string | null {
 }
 
 /** The Worker always pins Arabic-dominant lectures to `ar` unless overridden per request. */
-export function languageField(config: ProviderConfig, language: 'ar' | 'en'): Array<[string, string]> {
+export function languageField(
+  config: ProviderConfig,
+  language: 'ar' | 'en',
+): Array<[string, string]> {
   // Groq accepts a language field too; Cohere requires it. Insert it after the
   // model field but before the file part.
   const fields = config.fields.filter(([name]) => name !== 'language');
