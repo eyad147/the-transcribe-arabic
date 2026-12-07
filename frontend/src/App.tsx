@@ -3,7 +3,7 @@ import { ApiError, ApiClient } from './lib/api/client';
 import type { CapabilitiesResponse } from '@alt/shared';
 import { AppDatabase } from './lib/db/database';
 import { DEFAULT_SETTINGS, type AppSettings } from './lib/jobs/types';
-import { loadSettings, saveSettings as persistSettings } from './lib/app/settings';
+import { loadSettings, mergeSettings, saveSettings as persistSettings } from './lib/app/settings';
 import { ffmpegService } from './lib/audio/ffmpeg';
 import {
   clearStoredSession,
@@ -156,9 +156,10 @@ export default function App() {
 
   const handleSaveSettings = async (next: AppSettings) => {
     if (!db) throw new Error('Local storage is not ready yet.');
-    const baseChanged = next.apiBaseUrl.trim() !== settings.apiBaseUrl.trim();
-    await persistSettings(db, next);
-    setSettings(next);
+    const merged = mergeSettings(next, settings);
+    const baseChanged = merged.apiBaseUrl.trim() !== settings.apiBaseUrl.trim();
+    await persistSettings(db, merged);
+    setSettings(merged);
     if (baseChanged) {
       signOut();
       setBootError(null);

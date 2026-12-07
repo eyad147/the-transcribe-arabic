@@ -33,6 +33,20 @@ function client(
 }
 
 describe('Arabic lecture clean-up pipeline', () => {
+  it('sends user-specific additive instructions to outline, section, and appendices passes', async () => {
+    const seen: CleanRequest[] = [];
+    const custom = 'استخدم عبارة «مسألة» ولا تستخدم العبارة «مطلب»؛ حافظ على الأسلوب.';
+    await cleanupTranscript(client(undefined, seen), text(100), {
+      targetWords: 50,
+      cleanPrompt: `  ${custom}  `,
+    });
+    expect(seen.length).toBeGreaterThan(0);
+    expect(seen.some((request) => request.phase === 'outline')).toBe(true);
+    expect(seen.some((request) => request.phase === 'section')).toBe(true);
+    expect(seen.some((request) => request.phase === 'appendices')).toBe(true);
+    expect(seen.every((request) => request.cleanPrompt === custom)).toBe(true);
+  });
+
   it('runs outline, section, then appendix passes and never resends context', async () => {
     const seen: CleanRequest[] = [];
     const source = text(4500);

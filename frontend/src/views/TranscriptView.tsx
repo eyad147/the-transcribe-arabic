@@ -210,6 +210,7 @@ export function TranscriptView({
         },
         verbatimText,
         {
+          ...(settings.cleanPrompt?.trim() ? { cleanPrompt: settings.cleanPrompt } : {}),
           onProgress: (done, total) => setCleanProgress({ done, total }),
         },
       );

@@ -1,4 +1,9 @@
-import { MAX_CHUNK_SECONDS, MAX_OVERLAP_SECONDS, MIN_CHUNK_SECONDS } from '@alt/shared';
+import {
+  MAX_CHUNK_SECONDS,
+  MAX_CLEAN_PROMPT_CHARS,
+  MAX_OVERLAP_SECONDS,
+  MIN_CHUNK_SECONDS,
+} from '@alt/shared';
 import type { AppDatabase } from '../db/database';
 import { DEFAULT_SETTINGS, type AppSettings } from '../jobs/types';
 
@@ -48,6 +53,10 @@ export function mergeSettings(
   }
   if (stored.language === 'ar' || stored.language === 'en') merged.language = stored.language;
   if (stored.provider === 'cohere' || stored.provider === 'groq') merged.provider = stored.provider;
+  const cleanPrompt = stored.cleanPrompt;
+  if (typeof cleanPrompt === 'string') {
+    merged.cleanPrompt = cleanPrompt.trim().slice(0, MAX_CLEAN_PROMPT_CHARS);
+  }
   if (typeof stored.keepSourceCopy === 'boolean') merged.keepSourceCopy = stored.keepSourceCopy;
   if (stored.direction === 'auto' || stored.direction === 'rtl' || stored.direction === 'ltr') {
     merged.direction = stored.direction;
@@ -67,5 +76,5 @@ export async function loadSettings(
 }
 
 export async function saveSettings(db: AppDatabase, settings: AppSettings): Promise<void> {
-  await db.putSetting(SETTINGS_KEY, settings);
+  await db.putSetting(SETTINGS_KEY, mergeSettings(settings));
 }

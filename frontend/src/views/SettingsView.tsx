@@ -4,6 +4,7 @@ import {
   AUDIO_PROFILE_DEFINITIONS,
   LANGUAGE_OPTIONS,
   MAX_CHUNK_SECONDS,
+  MAX_CLEAN_PROMPT_CHARS,
   MAX_OVERLAP_SECONDS,
   MIN_CHUNK_SECONDS,
   PROVIDERS,
@@ -14,6 +15,7 @@ import {
 } from '@alt/shared';
 import type { AppDatabase } from '../lib/db/database';
 import { AppDatabase as DatabaseClass } from '../lib/db/database';
+import { mergeSettings } from '../lib/app/settings';
 import type { AppSettings } from '../lib/jobs/types';
 import { formatBytes } from '../lib/format';
 import { Notice } from '../components/ui';
@@ -115,6 +117,8 @@ export function SettingsView({ db, settings, onSave, onClearedAll }: SettingsVie
       const text = await file.text();
       const data = JSON.parse(text) as unknown;
       await db.importAll(data as Parameters<AppDatabase['importAll']>[0]);
+      const storedSettings = await db.getSetting<unknown>('app');
+      await onSave(mergeSettings(storedSettings, settings));
       setNotice('Backup imported. Refreshing.');
       onClearedAll();
     } catch (caught) {
@@ -234,6 +238,32 @@ export function SettingsView({ db, settings, onSave, onClearedAll }: SettingsVie
                 <option value="ltr">Always left-to-right</option>
               </select>
             </label>
+          </div>
+
+          <label className="field" style={{ marginTop: '0.9rem' }}>
+            Clean prompt additions
+            <textarea
+              value={draft.cleanPrompt}
+              onChange={(event) => update('cleanPrompt', event.target.value)}
+              rows={9}
+              maxLength={MAX_CLEAN_PROMPT_CHARS}
+              dir="auto"
+              spellCheck={false}
+            />
+            <span className="hint">
+              Extra instructions for Gemini clean-up ({draft.cleanPrompt.length}/
+              {MAX_CLEAN_PROMPT_CHARS}). Added on top of the verbatim-preserving Arabic lecture
+              prompt; it cannot override no-invention, order, or verbatim protections. No secrets.
+            </span>
+          </label>
+          <div className="row" style={{ marginTop: '0.45rem' }}>
+            <button
+              className="btn btn-ghost btn-sm"
+              type="button"
+              onClick={() => update('cleanPrompt', '')}
+            >
+              Reset clean prompt
+            </button>
           </div>
 
           <label className="toggle" style={{ marginTop: '0.8rem' }}>
