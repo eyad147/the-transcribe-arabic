@@ -102,12 +102,29 @@ export async function installApiMocks(
 
   await page.route('**/api/clean', async (route) => {
     state.cleanCalls += 1;
+    let request: { phase?: string } = {};
+    try {
+      request = (await route.request().postDataJSON()) as { phase?: string };
+    } catch {
+      request = {};
+    }
+    const responseText =
+      request.phase === 'outline'
+        ? '## المقدمة\n## الموضوع الأول'
+        : request.phase === 'appendices'
+          ? '## المسرد\n- **الموجات:** اهتزازات تنتقل في الوسط\n\n## قائمة المراجعة النصية\n- لا توجد اقتباسات — الموضع: عام'
+          : text;
     await route.fulfill({
       json: {
         ok: true,
         model: 'e2e-mock-gemini',
-        text,
-        meta: { inputChars: text.length, outputChars: text.length, elapsedMs: 9, truncated: false },
+        text: responseText,
+        meta: {
+          inputChars: text.length,
+          outputChars: responseText.length,
+          elapsedMs: 9,
+          truncated: false,
+        },
         requestId: 'req_e2e_mock_clean',
       },
     });

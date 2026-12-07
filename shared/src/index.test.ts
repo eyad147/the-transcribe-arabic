@@ -109,5 +109,23 @@ describe('request schemas', () => {
     expect(
       cleanRequestSchema.safeParse({ text: 'a'.repeat(40), context: 'x'.repeat(2001) }).success,
     ).toBe(false);
+    expect(
+      cleanRequestSchema.safeParse({
+        text: 'a'.repeat(40),
+        phase: 'section',
+        outline: '## المقدمة',
+        sectionIndex: 2,
+        sectionCount: 5,
+      }).success,
+    ).toBe(true);
+    expect(cleanRequestSchema.safeParse({ text: 'a'.repeat(40), phase: 'unknown' }).success).toBe(
+      false,
+    );
+    expect(
+      cleanRequestSchema.safeParse({ text: 'a'.repeat(40), outline: 'x'.repeat(40_001) }).success,
+    ).toBe(false);
+    expect(cleanRequestSchema.safeParse({ text: 'a'.repeat(40), sectionIndex: 0 }).success).toBe(
+      false,
+    );
   });
 });
