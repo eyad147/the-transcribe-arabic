@@ -15,6 +15,8 @@ export interface CleanupClient {
 export interface CleanupOptions extends SectionOptions {
   /** Dialect hint for the prompt, e.g. "Egyptian Arabic". */
   dialect?: string;
+  /** Additional user-specific instructions; server hard rules still win. */
+  cleanPrompt?: string;
   signal?: AbortSignal;
   onProgress?: (completedSections: number, totalSections: number) => void;
   /** Maximum characters sent in one outline or appendix request. */
@@ -189,6 +191,7 @@ export async function cleanupTranscript(
   let model = '';
   let truncated = false;
 
+  const cleanPrompt = options.cleanPrompt?.trim();
   const outlineBatches =
     trimmed.length <= batchChars
       ? [trimmed]
@@ -204,6 +207,7 @@ export async function cleanupTranscript(
       text: batch,
       phase: 'outline',
       ...(options.dialect ? { dialect: options.dialect } : {}),
+      ...(cleanPrompt ? { cleanPrompt } : {}),
     });
     if (response.text.trim()) outlineParts.push(response.text);
     model = response.model || model;
@@ -225,6 +229,7 @@ export async function cleanupTranscript(
       phase: 'section',
       ...(outline ? { outline } : {}),
       ...(options.dialect ? { dialect: options.dialect } : {}),
+      ...(cleanPrompt ? { cleanPrompt } : {}),
       sectionIndex: position + 1,
       sectionCount: sections.length,
     });
@@ -253,6 +258,7 @@ export async function cleanupTranscript(
         phase: 'appendices',
         ...(outline ? { outline } : {}),
         ...(options.dialect ? { dialect: options.dialect } : {}),
+        ...(cleanPrompt ? { cleanPrompt } : {}),
       });
       if (response.text.trim()) parts.push(response.text);
       model = response.model || model;

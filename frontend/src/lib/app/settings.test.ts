@@ -60,6 +60,15 @@ describe('mergeSettings', () => {
     expect(merged.overlapSeconds).toBeLessThan(merged.chunkSeconds);
   });
 
+  it('keeps valid custom clean-up instructions, trimmed and bounded; malformed values fall back', () => {
+    expect(mergeSettings({ cleanPrompt: '  استخدم نثرًا هادئًا.  ' }).cleanPrompt).toBe(
+      'استخدم نثرًا هادئًا.',
+    );
+    expect(mergeSettings({ cleanPrompt: 'x'.repeat(5000) }).cleanPrompt).toHaveLength(4000);
+    expect(mergeSettings({ cleanPrompt: null }).cleanPrompt).toBe(DEFAULT_SETTINGS.cleanPrompt);
+    expect(mergeSettings({ cleanPrompt: 12 }).cleanPrompt).toBe(DEFAULT_SETTINGS.cleanPrompt);
+  });
+
   it('preserves valid stored settings and ignores unknown fields', () => {
     const merged = mergeSettings({
       apiBaseUrl: 'https://example.workers.dev',
@@ -79,6 +88,7 @@ describe('mergeSettings', () => {
       audioProfile: 'mp3-64',
       language: 'en',
       provider: 'groq',
+      cleanPrompt: '',
       keepSourceCopy: false,
       direction: 'rtl',
     };

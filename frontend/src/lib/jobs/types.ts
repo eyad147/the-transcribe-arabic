@@ -120,6 +120,8 @@ export interface AppSettings {
   audioProfile: AudioProfileId;
   language: LanguageCode;
   provider: ProviderId;
+  /** Additional user-specific clean-up preferences; server hard rules still win. */
+  cleanPrompt: string;
   keepSourceCopy: boolean;
   direction: 'auto' | 'rtl' | 'ltr';
 }
@@ -131,6 +133,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   audioProfile: 'mp3-48',
   language: 'ar',
   provider: 'cohere',
+  cleanPrompt: '',
   keepSourceCopy: true,
   direction: 'auto',
 };
