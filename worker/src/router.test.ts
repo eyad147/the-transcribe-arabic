@@ -116,17 +116,48 @@ describe('routing and CORS', () => {
   });
 
   it('allows the configured production origin only', async () => {
-    const env = { ...ENV, ALLOWED_ORIGINS: 'https://owner.github.io' };
+    const env = { ...ENV, ALLOWED_ORIGINS: 'https://eyad147.github.io' };
     const ok = await handleRequest(
-      new Request(`${BASE}/api/health`, { headers: { origin: 'https://owner.github.io' } }),
+      new Request(`${BASE}/api/health`, { headers: { origin: 'https://eyad147.github.io' } }),
       env,
     );
-    expect(ok.headers.get('access-control-allow-origin')).toBe('https://owner.github.io');
+    expect(ok.headers.get('access-control-allow-origin')).toBe('https://eyad147.github.io');
     const bad = await handleRequest(
-      new Request(`${BASE}/api/health`, { headers: { origin: 'https://owner.github.io.evil' } }),
+      new Request(`${BASE}/api/health`, { headers: { origin: 'https://eyad147.github.io.evil' } }),
       env,
     );
     expect(bad.status).toBe(403);
+  });
+
+  it('answers OPTIONS preflight for the GitHub Pages production origin', async () => {
+    const env = { ...ENV, ALLOWED_ORIGINS: 'https://eyad147.github.io' };
+    const response = await handleRequest(
+      new Request(`${BASE}/api/capabilities`, {
+        method: 'OPTIONS',
+        headers: {
+          origin: 'https://eyad147.github.io',
+          'access-control-request-method': 'GET',
+          'access-control-request-headers': 'authorization',
+        },
+      }),
+      env,
+    );
+    expect(response.status).toBe(204);
+    expect(response.headers.get('access-control-allow-origin')).toBe('https://eyad147.github.io');
+    expect(response.headers.get('access-control-allow-methods')).toBe('GET, POST, OPTIONS');
+    expect(response.headers.get('access-control-allow-headers')).toContain('authorization');
+    expect(response.headers.get('access-control-max-age')).toBe('600');
+  });
+
+  it('serves public health to the GitHub Pages production origin without auth', async () => {
+    const env = { ...ENV, ALLOWED_ORIGINS: 'https://eyad147.github.io' };
+    const response = await handleRequest(
+      new Request(`${BASE}/api/health`, { headers: { origin: 'https://eyad147.github.io' } }),
+      env,
+    );
+    expect(response.status).toBe(200);
+    expect(response.headers.get('access-control-allow-origin')).toBe('https://eyad147.github.io');
+    expect(((await response.json()) as { ok: boolean }).ok).toBe(true);
   });
 });
 
@@ -169,6 +200,20 @@ describe('authentication', () => {
     expect(body.providers.find((provider) => provider.id === 'groq')?.timestamps).toBe(true);
     expect(body.cleanup.configured).toBe(true);
     expect(body.limits.maxAudioBytes).toBe(24_000_000);
+  });
+
+  it('returns authenticated capabilities with CORS for the production origin', async () => {
+    const token = await login();
+    const env = { ...ENV, ALLOWED_ORIGINS: 'https://eyad147.github.io' };
+    const response = await handleRequest(
+      new Request(`${BASE}/api/capabilities`, {
+        headers: { authorization: `Bearer ${token}`, origin: 'https://eyad147.github.io' },
+      }),
+      env,
+    );
+    expect(response.status).toBe(200);
+    expect(response.headers.get('access-control-allow-origin')).toBe('https://eyad147.github.io');
+    expect(((await response.json()) as CapabilitiesResponse).ok).toBe(true);
   });
 
   it('reports providers as unconfigured when keys are absent', async () => {
@@ -453,7 +498,7 @@ describe('clean-up route', () => {
     expect(response.status).toBe(400);
   });
 
-  it('sends fixed instructions and returns cleaned text', async () => {
+  it('sends fixed instructions and the two-pass context', async () => {
     const token = await login();
     let sent: { url: string; body: unknown; apiKey: unknown } | null = null;
     const fetchImpl = vi.fn(async (url: string | URL | Request, init?: RequestInit) => {
@@ -473,7 +518,14 @@ describe('clean-up route', () => {
     const response = await handleRequest(
       jsonRequest(
         '/api/clean',
-        { text: 'نص المحاضرة '.repeat(10), dialect: 'Egyptian' },
+        {
+          text: 'نص المحاضرة '.repeat(10),
+          dialect: 'Egyptian',
+          phase: 'section',
+          outline: '## المخطط العام',
+          sectionIndex: 1,
+          sectionCount: 2,
+        },
         { authorization: `Bearer ${token}` },
       ),
       ENV,
@@ -494,8 +546,50 @@ describe('clean-up route', () => {
     };
     expect(request.url).toContain('gemini-3.5-flash-lite:generateContent');
     expect(request.apiKey).toBe('test-gemini-key');
-    expect(request.body.systemInstruction.parts[0]?.text).toContain('Never summarize');
-    expect(request.body.contents[0]?.parts[0]?.text).toContain('Dialect hint');
+    expect(request.body.systemInstruction.parts[0]?.text).toContain('أنت محرر متخصص');
+    expect(request.body.systemInstruction.parts[0]?.text).toContain('## قائمة المراجعة النصية');
+    expect(request.body.systemInstruction.parts[0]?.text).toContain('Pass 1');
+    const prompt = request.body.contents[0]?.parts[0]?.text ?? '';
+    expect(prompt).toContain('تلميح اللهجة');
+    expect(prompt).toContain('## المخطط العام');
+    expect(prompt).toContain('هذه شريحة التفريغ رقم 1 من 2');
+    expect(prompt).toContain('شريحة التفريغ الخاصة بهذا المقطع فقط');
+  });
+
+  it('uses phase-specific prompts for Pass 1 and the appendices', async () => {
+    const token = await login();
+    const prompts: string[] = [];
+    const fetchImpl = vi.fn(async (_url: string | URL | Request, init?: RequestInit) => {
+      const body = JSON.parse(String(init?.body)) as {
+        contents: Array<{ parts: Array<{ text: string }> }>;
+      };
+      prompts.push(body.contents[0]?.parts[0]?.text ?? '');
+      return new Response(
+        JSON.stringify({
+          candidates: [{ content: { parts: [{ text: 'نتيجة.' }] }, finishReason: 'STOP' }],
+        }),
+        { status: 200 },
+      );
+    });
+
+    for (const phase of ['outline', 'appendices'] as const) {
+      const response = await handleRequest(
+        jsonRequest(
+          '/api/clean',
+          { text: 'نص التفريغ '.repeat(10), phase },
+          { authorization: `Bearer ${token}` },
+        ),
+        ENV,
+        { cleanFetchImpl: fetchImpl as unknown as typeof fetch },
+      );
+      expect(response.status).toBe(200);
+    }
+
+    expect(prompts[0]).toContain('المرحلة الأولى (Pass 1) — المخطط العام فقط');
+    expect(prompts[0]).not.toContain('شريحة التفريغ الخاصة');
+    expect(prompts[1]).toContain('"## المسرد"');
+    expect(prompts[1]).toContain('"## قائمة المراجعة النصية"');
+    expect(prompts[1]).toContain('النص المحرر الكامل');
   });
 
   it('flags truncated output and blocks safety stops', async () => {

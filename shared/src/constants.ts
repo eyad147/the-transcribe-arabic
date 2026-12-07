@@ -22,6 +22,9 @@ export const MAX_CLEAN_TEXT_CHARS = 200_000;
 /** Shortest text the clean-up endpoint will accept (matches the schema). */
 export const MIN_CLEAN_TEXT_CHARS = 20;
 
+/** Maximum outline/context text accepted alongside a clean-up section. */
+export const MAX_CLEAN_OUTLINE_CHARS = 40_000;
+
 /** Sample rate used by the browser conversion profile. */
 export const TARGET_SAMPLE_RATE = 16_000;
 

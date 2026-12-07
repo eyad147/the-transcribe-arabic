@@ -453,17 +453,19 @@ Phase 0 exit criteria: **now met** for the locally actionable scope � provider
 - [x] Verify current Gemini model/API availability, free quota, limits, and data terms before enabling Gemini.
 - [x] Store Gemini key as Worker secret only.
 - [x] Split long text into configurable 1,500�2,500-word sections.
-- [x] Include approximately 100 words of preceding context only as context; do not duplicate it in output.
-- [x] Prompt for punctuation, paragraph organization, and correction of obvious ASR typos only.
-- [x] Explicitly prohibit summarization, paraphrasing, invented content, and deletion of repetitions/technical details.
+- [x] Run the Arabic lecture clean-up prompt in two passes: Pass 1 outline and logical segment plan, then Pass 2 per-slice editing with the full outline as reference.
+- [x] Append `## المسرد` and `## قائمة المراجعة النصية` after merging all slices.
+- [x] Preserve source punctuation and paragraph breaks while sectioning; send only the current slice to Pass 2.
+- [x] Prompt for Arabic booklet-style paragraphs, parallel unnumbered headings, complete honorifics, verse/hadith quoting rules, and `[غير واضح]` for unclear passages.
+- [x] Explicitly prohibit summarization, paraphrasing, invented content, timestamps, speaker labels, and English tags.
 - [x] Preserve code-switching and named technical terms.
 - [x] Provide an optional �show changes� or comparison mode.
 - [x] Save clean transcript separately; never overwrite verbatim.
 - [x] Allow clean-up to be skipped entirely.
 
-**Acceptance:** Tests verify long sections are stitched without duplicated context and the verbatim transcript remains byte-for-byte unchanged after clean-up.
+**Acceptance:** Tests verify the outline → section → appendices order, no previous-slice leakage, punctuation-preserving sections, and the verbatim transcript remains byte-for-byte unchanged after clean-up.
 
-**Phase 8 status (2026-12-06): implemented.** Verbatim editing, direction overrides, search/replace, review flags, and the optional clean-up pipeline are present. Clean-up is provider-neutral and saved separately; it remains disabled unless `GEMINI_API_KEY` is configured, and no live clean-up call has been run in local tests.
+**Phase 8 status (2026-12-07): Arabic lecture prompt replaced the simple punctuation pass.** `CLEANUP_SYSTEM_INSTRUCTION` now carries the full Arabic lecture prompt. `cleanupTranscript` runs Pass 1 (outline), Pass 2 (one source slice at a time with the outline), then appends `المسرد` and `قائمة المراجعة النصية`. Worker `CleanRequest` accepts `phase`, `outline`, `sectionIndex`, and `sectionCount`; old callers without a phase still receive the section prompt. Clean-up remains provider-neutral, optional, and stored separately from verbatim; no live provider call was made. Evidence: `npm run typecheck`, `npm run lint`, `npm run format:check`, `npm run test`, `npm run test:e2e`, `npm run build` (2026-12-07).
 
 ---
 

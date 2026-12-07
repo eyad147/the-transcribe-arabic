@@ -94,6 +94,26 @@ describe('API client', () => {
     expect(apiError.requestId).toBe('req_9');
   });
 
+  it('calls /api/capabilities with a bearer token', async () => {
+    const fetchImpl = vi.fn(async () =>
+      jsonResponse({
+        ok: true,
+        version: '0.1.0',
+        providers: [],
+        cleanup: { configured: false },
+        limits: { maxAudioBytes: 24000000, maxCleanTextChars: 200000 },
+      }),
+    ) as unknown as typeof fetch;
+    await client(fetchImpl).capabilities();
+    const init = (fetchImpl as unknown as { mock: { calls: Array<[string, RequestInit]> } }).mock
+      .calls[0];
+    expect(init?.[0]).toBe('https://worker.test/api/capabilities');
+    expect(init?.[1].method).toBe('GET');
+    expect(new Headers(init?.[1].headers).get('authorization')).toBe(
+      'Bearer token-value-1234567890',
+    );
+  });
+
   it('requires a token before calling protected routes', async () => {
     const fetchImpl = vi.fn();
     const error = await client(fetchImpl as unknown as typeof fetch, null)
@@ -190,6 +210,24 @@ describe('API client', () => {
     expect(error.possiblyProcessed).toBe(true);
   });
 
+  it('calls /api/health without authentication', async () => {
+    const fetchImpl = vi.fn(async () =>
+      jsonResponse({
+        ok: true,
+        service: 'arabic-lecture-transcriber',
+        version: '0.1.0',
+        time: '2026-12-06T00:00:00.000Z',
+      }),
+    ) as unknown as typeof fetch;
+    const result = await client(fetchImpl).health();
+    expect(result.ok).toBe(true);
+    const init = (fetchImpl as unknown as { mock: { calls: Array<[string, RequestInit]> } }).mock
+      .calls[0];
+    expect(init?.[0]).toBe('https://worker.test/api/health');
+    expect(init?.[1].method).toBe('GET');
+    expect(new Headers(init?.[1].headers).has('authorization')).toBe(false);
+  });
+
   it('posts clean-up payloads with auth', async () => {
     const fetchImpl = vi.fn(async () =>
       jsonResponse({
@@ -202,14 +240,20 @@ describe('API client', () => {
     ) as unknown as typeof fetch;
     const result = await client(fetchImpl).clean({
       text: 'نص طويل بما يكفي للتنظيف',
-      context: 'سابق',
+      phase: 'section',
+      outline: '## المخطط',
+      sectionIndex: 1,
+      sectionCount: 2,
     });
     expect(result.text).toBe('نظيف');
     const init = (fetchImpl as unknown as { mock: { calls: Array<[string, RequestInit]> } }).mock
       .calls[0];
     expect(JSON.parse(String(init?.[1].body))).toEqual({
       text: 'نص طويل بما يكفي للتنظيف',
-      context: 'سابق',
+      phase: 'section',
+      outline: '## المخطط',
+      sectionIndex: 1,
+      sectionCount: 2,
     });
   });
 });

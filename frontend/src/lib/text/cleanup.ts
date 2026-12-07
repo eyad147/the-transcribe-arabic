@@ -1,12 +1,15 @@
-import { MIN_CLEAN_TEXT_CHARS, type CleanRequest } from '@alt/shared';
+import {
+  MAX_CLEAN_OUTLINE_CHARS,
+  MAX_CLEAN_TEXT_CHARS,
+  MIN_CLEAN_TEXT_CHARS,
+  type CleanRequest,
+} from '@alt/shared';
 import { splitIntoSections, stitchSections, type SectionOptions } from './sections';
 
 export interface CleanupClient {
-  clean(request: CleanRequest): Promise<{
-    text: string;
-    model: string;
-    meta: { truncated: boolean };
-  }>;
+  clean(
+    request: CleanRequest,
+  ): Promise<{ text: string; model: string; meta: { truncated: boolean } }>;
 }
 
 export interface CleanupOptions extends SectionOptions {
@@ -14,6 +17,8 @@ export interface CleanupOptions extends SectionOptions {
   dialect?: string;
   signal?: AbortSignal;
   onProgress?: (completedSections: number, totalSections: number) => void;
+  /** Maximum characters sent in one outline or appendix request. */
+  batchChars?: number;
 }
 
 export interface CleanupResult {
@@ -21,31 +26,195 @@ export interface CleanupResult {
   model: string;
   sectionCount: number;
   truncated: boolean;
+  /** Pass 1 outline, kept so callers can inspect the structural plan. */
+  outline: string;
+}
+
+const GLOSSARY_HEADING = '## المسرد';
+const REVIEW_HEADING = '## قائمة المراجعة النصية';
+
+/**
+ * Chunks an arbitrary string without dropping punctuation. It prefers a
+ * sentence/paragraph boundary in the last part of the window, then whitespace.
+ */
+function chunkTextByChars(text: string, maxChars: number): string[] {
+  if (text.length <= maxChars) return text.trim() ? [text.trim()] : [];
+
+  const chunks: string[] = [];
+  let offset = 0;
+  while (offset < text.length) {
+    let end = Math.min(text.length, offset + maxChars);
+    if (end < text.length) {
+      const minimum = offset + Math.floor(maxChars * 0.6);
+      const window = text.slice(minimum, end);
+      const matches = [...window.matchAll(/[.!?؟…۔]|\n|\s/gu)];
+      const last = matches[matches.length - 1];
+      if (last && last.index !== undefined) end = minimum + last.index + last[0].length;
+    }
+    const chunk = text.slice(offset, end).trim();
+    if (chunk) chunks.push(chunk);
+    offset = end;
+  }
+  return chunks;
+}
+
+function batchSections(sections: string[], maxChars: number): string[] {
+  const limit = Math.max(MIN_CLEAN_TEXT_CHARS, Math.floor(maxChars));
+  const batches: string[] = [];
+  let current: string[] = [];
+  let currentChars = 0;
+
+  const flush = (): void => {
+    const text = current.join('\n\n').trim();
+    if (text) batches.push(text);
+    current = [];
+    currentChars = 0;
+  };
+
+  for (const section of sections) {
+    const trimmed = section.trim();
+    if (!trimmed) continue;
+    if (trimmed.length > limit) {
+      flush();
+      batches.push(...chunkTextByChars(trimmed, limit));
+      continue;
+    }
+    const added = trimmed.length + (current.length > 0 ? 2 : 0);
+    if (current.length > 0 && currentChars + added > limit) flush();
+    current.push(trimmed);
+    currentChars += added;
+  }
+  flush();
+  return batches;
+}
+
+function dedupeLines(text: string): string {
+  const seen = new Set<string>();
+  const lines: string[] = [];
+  for (const line of text.split(/\r?\n/u)) {
+    const key = line.trim();
+    if (!key) {
+      lines.push('');
+      continue;
+    }
+    if (seen.has(key)) continue;
+    seen.add(key);
+    lines.push(line.trimEnd());
+  }
+  return lines
+    .join('\n')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
+}
+
+/** Pass 1 partial outlines are merged into one de-duplicated outline. */
+function mergeOutlineParts(parts: string[]): string {
+  const merged = dedupeLines(parts.join('\n'));
+  if (merged.length <= MAX_CLEAN_OUTLINE_CHARS) return merged;
+  const cut = merged.lastIndexOf('\n', MAX_CLEAN_OUTLINE_CHARS);
+  return merged.slice(0, cut > MAX_CLEAN_OUTLINE_CHARS / 2 ? cut : MAX_CLEAN_OUTLINE_CHARS).trim();
+}
+
+interface AppendixParts {
+  glossary: string;
+  review: string;
+}
+
+function parseAppendixParts(text: string): AppendixParts | null {
+  const glossaryAt = text.indexOf(GLOSSARY_HEADING);
+  const reviewAt = text.indexOf(REVIEW_HEADING);
+  if (glossaryAt < 0 || reviewAt < 0 || reviewAt < glossaryAt) return null;
+  return {
+    glossary: text.slice(glossaryAt + GLOSSARY_HEADING.length, reviewAt).trim(),
+    review: text.slice(reviewAt + REVIEW_HEADING.length).trim(),
+  };
+}
+
+function combineAppendices(parts: string[]): string {
+  const normalized = parts.map((part) => part.trim()).filter(Boolean);
+  if (normalized.length === 0) return '';
+  if (normalized.length === 1) return normalized[0] ?? '';
+
+  const parsed = normalized.map(parseAppendixParts);
+  if (parsed.every((part): part is AppendixParts => part !== null)) {
+    const glossary = dedupeLines(parsed.map((part) => part.glossary).join('\n'));
+    const review = dedupeLines(parsed.map((part) => part.review).join('\n'));
+    const blocks: string[] = [];
+    if (glossary) blocks.push(`${GLOSSARY_HEADING}\n\n${glossary}`);
+    if (review) blocks.push(`${REVIEW_HEADING}\n\n${review}`);
+    if (blocks.length > 0) return blocks.join('\n\n');
+  }
+
+  return normalized.join('\n\n');
+}
+
+function ensureNotAborted(signal?: AbortSignal): void {
+  if (signal?.aborted) throw new Error('Clean-up was cancelled.');
 }
 
 /**
- * Cleans a transcript section by section. Each section is sent with its
- * preceding context as prompt-only material, so the stitched result never
- * duplicates the context window.
+ * Runs the Arabic lecture clean-up pipeline in three passes:
+ *
+ * 1. Pass 1 asks for the headings and logical segment plan (`outline`).
+ * 2. Pass 2 cleans one source slice at a time, with the full outline as the
+ *    only structural context. Previous slices are never re-sent or rewritten.
+ * 3. A final pass appends the glossary and the textual review list.
+ *
+ * The input text is never mutated. The caller stores the result in the `clean`
+ * field; the verbatim transcript stays byte-for-byte unchanged.
  */
 export async function cleanupTranscript(
   client: CleanupClient,
   text: string,
   options: CleanupOptions = {},
 ): Promise<CleanupResult> {
-  const sections = splitIntoSections(text, options);
-  if (sections.length === 0) {
-    return { text: '', model: 'none', sectionCount: 0, truncated: false };
+  ensureNotAborted(options.signal);
+  const trimmed = text.trim();
+  if (!trimmed) {
+    return { text: '', model: 'none', sectionCount: 0, truncated: false, outline: '' };
   }
 
-  const cleaned: string[] = [];
+  const sections = splitIntoSections(text, options);
+  if (sections.length === 0) {
+    return { text: '', model: 'none', sectionCount: 0, truncated: false, outline: '' };
+  }
+
+  // A short transcript cannot satisfy the endpoint's minimum body length and
+  // must not be sent through the model at all.
+  if (trimmed.length < MIN_CLEAN_TEXT_CHARS) {
+    return { text, model: 'none', sectionCount: sections.length, truncated: false, outline: '' };
+  }
+
+  const batchChars = Math.min(options.batchChars ?? MAX_CLEAN_TEXT_CHARS, MAX_CLEAN_TEXT_CHARS);
   let model = '';
   let truncated = false;
 
+  const outlineBatches =
+    trimmed.length <= batchChars
+      ? [trimmed]
+      : batchSections(
+          sections.map((section) => section.text),
+          batchChars,
+        );
+  const outlineParts: string[] = [];
+  for (const batch of outlineBatches) {
+    ensureNotAborted(options.signal);
+    if (batch.length < MIN_CLEAN_TEXT_CHARS) continue;
+    const response = await client.clean({
+      text: batch,
+      phase: 'outline',
+      ...(options.dialect ? { dialect: options.dialect } : {}),
+    });
+    if (response.text.trim()) outlineParts.push(response.text);
+    model = response.model || model;
+    truncated = truncated || response.meta.truncated;
+  }
+  const outline = mergeOutlineParts(outlineParts);
+
+  const cleaned: string[] = [];
   for (const [position, section] of sections.entries()) {
-    if (options.signal?.aborted) throw new Error('Clean-up was cancelled.');
-    // The endpoint rejects bodies below the schema minimum, so short tails are
-    // passed through unchanged rather than failing the whole clean-up.
+    ensureNotAborted(options.signal);
+    // Short tails pass through unchanged; the endpoint rejects tiny bodies.
     if (section.text.length < MIN_CLEAN_TEXT_CHARS) {
       cleaned.push(section.text);
       options.onProgress?.(position + 1, sections.length);
@@ -53,19 +222,50 @@ export async function cleanupTranscript(
     }
     const response = await client.clean({
       text: section.text,
-      ...(section.context ? { context: section.context } : {}),
+      phase: 'section',
+      ...(outline ? { outline } : {}),
       ...(options.dialect ? { dialect: options.dialect } : {}),
+      sectionIndex: position + 1,
+      sectionCount: sections.length,
     });
     cleaned.push(response.text);
-    model = response.model;
+    model = response.model || model;
     truncated = truncated || response.meta.truncated;
     options.onProgress?.(position + 1, sections.length);
   }
 
+  const merged = stitchSections(cleaned);
+
+  // Appendices are generated from the merged clean text only, never from the
+  // verbatim source, so the glossary cannot introduce unsupported terms.
+  let appendices = '';
+  if (merged.length >= MIN_CLEAN_TEXT_CHARS) {
+    const appendixBatches = batchSections(
+      cleaned.filter((section) => section.trim().length > 0),
+      batchChars,
+    );
+    const parts: string[] = [];
+    for (const batch of appendixBatches) {
+      ensureNotAborted(options.signal);
+      if (batch.length < MIN_CLEAN_TEXT_CHARS) continue;
+      const response = await client.clean({
+        text: batch,
+        phase: 'appendices',
+        ...(outline ? { outline } : {}),
+        ...(options.dialect ? { dialect: options.dialect } : {}),
+      });
+      if (response.text.trim()) parts.push(response.text);
+      model = response.model || model;
+      truncated = truncated || response.meta.truncated;
+    }
+    appendices = combineAppendices(parts);
+  }
+
   return {
-    text: stitchSections(cleaned),
-    model,
+    text: appendices ? `${merged}\n\n---\n\n${appendices}` : merged,
+    model: model || 'none',
     sectionCount: sections.length,
     truncated,
+    outline,
   };
 }
