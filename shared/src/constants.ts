@@ -26,7 +26,7 @@ export const MIN_CLEAN_TEXT_CHARS = 20;
 export const MAX_CLEAN_OUTLINE_CHARS = 40_000;
 
 /** Maximum length for user-specific additive instructions in the clean-up prompt. */
-export const MAX_CLEAN_PROMPT_CHARS = 4_000;
+export const MAX_CLEAN_PROMPT_CHARS = 12_000;
 
 /** Sample rate used by the browser conversion profile. */
 export const TARGET_SAMPLE_RATE = 16_000;
