@@ -64,7 +64,7 @@ describe('mergeSettings', () => {
     expect(mergeSettings({ cleanPrompt: '  استخدم نثرًا هادئًا.  ' }).cleanPrompt).toBe(
       'استخدم نثرًا هادئًا.',
     );
-    expect(mergeSettings({ cleanPrompt: 'x'.repeat(5000) }).cleanPrompt).toHaveLength(4000);
+    expect(mergeSettings({ cleanPrompt: 'x'.repeat(13_000) }).cleanPrompt).toHaveLength(12_000);
     expect(mergeSettings({ cleanPrompt: null }).cleanPrompt).toBe(DEFAULT_SETTINGS.cleanPrompt);
     expect(mergeSettings({ cleanPrompt: 12 }).cleanPrompt).toBe(DEFAULT_SETTINGS.cleanPrompt);
   });

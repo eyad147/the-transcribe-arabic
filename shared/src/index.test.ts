@@ -118,6 +118,18 @@ describe('request schemas', () => {
         sectionCount: 5,
       }).success,
     ).toBe(true);
+    expect(
+      cleanRequestSchema.safeParse({
+        text: 'a'.repeat(40),
+        cleanPrompt: 'x'.repeat(12_000),
+      }).success,
+    ).toBe(true);
+    expect(
+      cleanRequestSchema.safeParse({
+        text: 'a'.repeat(40),
+        cleanPrompt: 'x'.repeat(12_001),
+      }).success,
+    ).toBe(false);
     expect(cleanRequestSchema.safeParse({ text: 'a'.repeat(40), phase: 'unknown' }).success).toBe(
       false,
     );
