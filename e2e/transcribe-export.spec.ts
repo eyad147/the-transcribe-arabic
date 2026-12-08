@@ -75,4 +75,39 @@ test.describe('mocked transcription and export', () => {
     const docxDownload = await docxDownloadPromise;
     expect(docxDownload.suggestedFilename()).toMatch(/\.docx$/i);
   });
+
+  test('offers PDF print export without a content download shortcut', async ({ page }) => {
+    const state = await installApiMocks(page);
+    await signIn(page);
+
+    const wav = buildSyntheticWav();
+    await page.locator('input[type="file"]').setInputFiles({
+      name: 'lecture-pdf.wav',
+      mimeType: 'audio/wav',
+      buffer: wav,
+    });
+    await page.getByRole('button', { name: 'Start transcription' }).click();
+    const openTranscript = page.getByRole('button', { name: 'Open transcript' });
+    await expect(openTranscript).toBeEnabled({ timeout: 120_000 });
+    await openTranscript.click();
+
+    const pdfButton = page.getByRole('button', { name: 'Export PDF' });
+    await expect(pdfButton).toBeEnabled();
+    await pdfButton.click();
+    await expect(
+      page.getByText(
+        /PDF export failed|Could not create the PDF print view|Could not load the embedded Amiri font/,
+      ),
+    ).toHaveCount(0);
+    // `afterprint` removes the invisible print view holding transcript content.
+    const printFrame = page.locator('iframe[aria-hidden="true"][tabindex="-1"]');
+    await page.evaluate(() => {
+      const frame = document.querySelector<HTMLIFrameElement>(
+        'iframe[aria-hidden="true"][tabindex="-1"]',
+      );
+      frame?.contentWindow?.dispatchEvent(new Event('afterprint'));
+    });
+    await expect(printFrame).toHaveCount(0);
+    expect(state.transcribeCalls.length).toBeGreaterThanOrEqual(1);
+  });
 });

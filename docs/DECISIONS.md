@@ -180,8 +180,9 @@ date, decision, reason, evidence, and status.
     lecture track when several exist. No silent first-track fallback and no
     strongest-channel claim; `-ac 1` still downmixes the chosen track's channels
     and no per-channel selection is performed.
-  - **Exports:** TXT, DOCX, and SRT (only when every chunk has segments) are
-    implemented. **PDF export is not implemented.**
+  - **Exports:** TXT, DOCX, PDF print-to-PDF, and SRT (only when every chunk
+    has segments) are implemented. See **ADR-011** for the PDF font/rendering
+    decision.
   - **`npm run test:e2e` is a placeholder** that prints a message; no browser
     suite (Playwright or otherwise) is configured.
   - **No production deployment has been performed.** Deployment instructions
@@ -232,3 +233,59 @@ date, decision, reason, evidence, and status.
   `npx vitest run src/lib/db/database.test.ts` -> 24 passed.
 - **Deviation:** none. `DB_VERSION` stays 1 because this task added the policy and
   tests, not a new schema feature.
+
+## ADR-011 - PDF export uses browser print-to-PDF + bundled Amiri
+
+- **Date:** 2026-12-07
+- **Status:** accepted; automated Chromium verification complete; cross-viewer
+  manual verification pending.
+- **Decision:**
+  - Reuse the existing **Verbatim / Clean** selection, `Direction`, `detectDirection`,
+    `printPdf`, escaped print HTML, safe print titles, and `exportFileName`; do not
+    summarize, reorder, trim, invent, or mutate transcript text. Blank lines and
+    mixed-direction content are preserved. Line-ending conversion to LF is rendering
+    only. Verbatim remains immutable and Clean remains separate.
+  - Add an **Export PDF** action that opens a clean print view. The user chooses
+    **Save as PDF** in the browser print dialog; it is not a directly generated PDF
+    `Blob`, so no new PDF rendering/shaping dependency is introduced.
+  - Print UTF-8 A4 output with per-paragraph `dir="rtl"` / `dir="ltr"` based on
+    first-strong-character `detectDirection`, root `dir="auto"`, explicit app
+    `auto` / `rtl` / `ltr`, `unicode-bidi: plaintext`, Arabic + Latin support,
+    `overflow-wrap`, readable line height, print margins, `orphans`, `widows`, and
+    page-break protection.
+  - Bundle **unmodified Amiri Regular**, not runtime CDN or arbitrary external
+    fonts. Source: Google Fonts mirror `ofl/amiri/Amiri-Regular.ttf`, originally
+    distributed by The Amiri Project. Font **Version 1.002**. **Copyright 2010-2022
+    The Amiri Project Authors** (<https://github.com/aliftype/amiri>).
+  - Font license: **SIL Open Font License 1.1**; full `OFL.txt`, attribution, and
+    source in `frontend/public/fonts/amiri/`. No reserved-name modified version;
+    no secrets or transcript data in assets. The print view uses only a same-origin
+    URL derived from Vite `BASE_URL`, including `/the-transcribe-arabic/`.
+  - Load `ArabicLecture` (Amiri Regular) + serif fallback; verify
+    `document.fonts.load`; print **only after local Arabic + Latin font readiness**;
+    fail safely if font loading fails. Fallback rendering is not accepted as proof
+    of verified Amiri output.
+  - Hidden print frame is removed on `afterprint`; creation/font/print failures
+    remove it; no transcript print view remains holding content after printing.
+- **Evidence:**
+  - `frontend/src/lib/export/pdf.ts`, `pdf.test.ts`; `TranscriptView` `exportPdf`.
+  - `e2e/pdf-rendering.spec.ts`: synthetic Arabic/MSA-style + English
+    code-switching + numerals + punctuation + diacritics + `ة/ه` + `أإآ` +
+    `[غير واضح]`; source order; blank lines; RTL/LTR; `@font-face`; `@page`;
+    `ToUnicode`; `FontFile2`.
+  - Real Chromium `page.pdf` generated one-page synthetic output. **Embedded
+    `AAAAAA+Amiri-Regular`, TTF, ~56 KB subset**; raw `FontFile2` + `ToUnicode`;
+    `Amiri` name; rendered non-blank pixels; print DOM content/order. Generated
+    output inspection uses PyMuPDF for extraction/font/render checks. PDF text
+    extraction can reorder Arabic glyphs visually; original print DOM order is
+    unchanged.
+  - `e2e/transcribe-export.spec.ts` app Export PDF + `afterprint` cleanup E2E.
+- **Open verification:** inspect actual rendered output in Chrome/Edge, Firefox,
+  Safari where available + PDF viewer; verify visual Arabic shaping (no
+  disconnected letters), BiDi numeric/punctuation placement, embedded fonts,
+  verbatim/clean, mixed Arabic-English, RTL/LTR, page breaks. Image/PDF input is
+  unavailable in this environment; no claim of manual or Safari/Firefox verification.
+- **Considered alternatives:** direct generated PDF `Blob` via a PDF/shaping
+  library; not needed for print-to-PDF and would require current docs + separate
+  library/font/shaping verification. Fallback system Arabic fonts rejected because
+  embedded verified Amiri is available under OFL.

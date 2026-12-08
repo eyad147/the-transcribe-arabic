@@ -11,6 +11,7 @@ import type {
 import { cleanupTranscript } from '../lib/text/cleanup';
 import { buildTxt, exportFileName } from '../lib/export/txt';
 import { buildDocxBlob, type Direction } from '../lib/export/docx';
+import { printPdf } from '../lib/export/pdf';
 import { buildSrt, canBuildSrt } from '../lib/export/srt';
 import { formatDateTime } from '../lib/format';
 import { formatDuration } from '../lib/audio/metadata';
@@ -275,6 +276,33 @@ export function TranscriptView({
     }
   };
 
+  const exportPdf = async (kind: 'verbatim' | 'clean') => {
+    const text = kind === 'verbatim' ? verbatimText : cleanText;
+    if (!text) return;
+    try {
+      const sourceName = baseName(job?.source.name ?? 'transcript');
+      const printFileName = exportFileName(sourceName, kind, 'pdf');
+      const fontUrl = new URL(
+        `${import.meta.env.BASE_URL}fonts/amiri/Amiri-Regular.ttf`,
+        window.location.href,
+      ).toString();
+      await printPdf({
+        title: job?.source.name,
+        text,
+        direction: direction as Direction,
+        footer:
+          kind === 'verbatim'
+            ? 'Verbatim transcript'
+            : `Clean transcript${transcript?.cleanModel ? ` — ${transcript.cleanModel}` : ''}`,
+        fontUrl,
+        printTitle: printFileName.slice(0, -4),
+      });
+      setError(null);
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : 'PDF export failed.');
+    }
+  };
+
   const exportSrt = () => {
     if (!srtAvailable) return;
     const content = buildSrt(
@@ -405,6 +433,15 @@ export function TranscriptView({
             disabled={!shownText}
           >
             Export DOCX
+          </button>
+          <button
+            className="btn btn-sm"
+            type="button"
+            onClick={() => void exportPdf(tab)}
+            disabled={!shownText}
+            title="Open print view; choose Save as PDF to create a PDF file"
+          >
+            Export PDF
           </button>
           <button
             className="btn btn-sm"

@@ -2,7 +2,7 @@
 
 Status (2026-12-06): implementation is in progress locally. The pipeline
 (conversion, Worker proxy, queue, IndexedDB persistence, merge, editor,
-TXT/DOCX/SRT export) exists and is covered by local tests; Phases 10–12
+TXT/DOCX/PDF print-to-PDF/SRT export) exists and is covered by local tests; Phases 10–12
 (accuracy benchmark, deployment, full-system validation) and a production
 deployment remain open. `TASKS.md` is the authoritative task state. This is a
 living document; material deviations are recorded in `docs/DECISIONS.md`.
