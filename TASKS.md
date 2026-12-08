@@ -476,7 +476,13 @@ Phase 0 exit criteria: **now met** for the locally actionable scope � provider
 - [x] Implement TXT export with UTF-8.
 - [x] Implement DOCX export with proper RTL paragraph/run direction where supported and readable Arabic layout.
 - [x] Test Arabic, numbers, punctuation, English acronyms, and mixed Arabic-English lines in DOCX.
-- [ ] Implement PDF export with a properly embedded Arabic font (evaluate Amiri or Cairo) and correct shaping/RTL. Do not ship unlicensed fonts; verify font license and attribution requirements.
+- [x] Implement PDF print export for Verbatim and Clean transcripts; choose **Save as PDF** in the browser print dialog.
+- [x] Bundle unmodified **Amiri Regular**, verified **SIL Open Font License 1.1**, copyright, source, and attribution (`frontend/public/fonts/amiri/`); no unlicensed or runtime-CDN font.
+- [x] Preserve transcript content/order, blank lines, Arabic + mixed-language text, numbers, punctuation, diacritics, `[غير واضح]`, `ة/ه`, `أإآ`; no summarization, invention, or reordering by the exporter.
+- [x] Arabic RTL + Latin LTR + mixed BiDi; per-paragraph `detectDirection`; explicit `dir="auto"`, `rtl`, `ltr`; `unicode-bidi: plaintext`; Arabic-friendly `lang`, print margins, `orphans`, `widows`, and page-break protection.
+- [x] Automated Chromium rendering + real print-to-PDF checks: Amiri loaded, correct per-paragraph direction, unchanged print DOM content/order, `%PDF`, embedded **`FontFile2`**, **`ToUnicode`**, `Amiri-Regular`, non-blank rendering; embedded output font **`AAAAAA+Amiri-Regular`** (~56 KB subset).
+- [x] Add synthetic unit + print-rendering + app E2E tests; safe print title; print view removed on `afterprint`; no transcript/content secrets; verbatim immutable; clean separate.
+- [ ] **Manual verification still open:** inspect rendered output in Chrome/Edge, Firefox, Safari where available + PDF viewer; verify actual visual shaping (no disconnected letters), BiDi numeric/punctuation placement, font embedding, mixed Arabic-English, verbatim/clean, RTL/LTR, and page breaks. Screenshots/images cannot be inspected in this environment. SRT remains separate Groq-only.
 - [x] Implement SRT export only for Groq-only timestamped jobs.
 - [x] For SRT, preserve timestamp ordering, format valid cue times, and test chunk-offset adjustment across the full recording.
 - [x] Never fabricate timestamps for Cohere output.
@@ -486,6 +492,8 @@ Phase 0 exit criteria: **now met** for the locally actionable scope � provider
 **Acceptance:** TXT and DOCX pass automated tests and manual visual inspection. PDF and SRT are not marked done until manually checked in common viewers/players.
 
 **Phase 9 status (2026-12-06): TXT, DOCX, and Groq-only SRT implemented; PDF remains open.** Automated tests cover UTF-8 TXT, RTL/mixed DOCX content, SRT timing/offset/prefix trimming, and timestamp gating for Cohere. DOCX Arabic content was verified in the Phase 2 browser E2E. No manual SRT player check or PDF export is recorded, so PDF stays unchecked and SRT's manual-viewer caveat remains.
+
+**PDF status (2026-12-07): PDF print export implemented and Chromium output verified; external viewer inspection pending.** Browser print-to-PDF (not a directly generated `Blob`) uses print-ready UTF-8 HTML + bundled Amiri Regular + SIL OFL 1.1 attribution. No content changes; Verbatim/Clean remain separate. Current checks: `frontend/src/lib/export/pdf.test.ts`, `e2e/pdf-rendering.spec.ts`, `e2e/transcribe-export.spec.ts`, generated Chromium PDF `FontFile2` + `ToUnicode` + embedded Amiri verification, plus typecheck/lint/format/unit/e2e/build. No live provider call, deploy, or claim of Safari/Firefox/Edge/PDF-viewer visual verification.
 
 ---
 
