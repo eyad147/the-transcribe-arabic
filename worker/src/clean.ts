@@ -8,6 +8,7 @@ import {
 } from '@alt/shared';
 import type { Env } from './env';
 import { HttpError, jsonResponse } from './http';
+import { parseRetryAfter } from './providers';
 
 /**
  * Documented stable default. Google explicitly deprecates model ids, so the
@@ -99,6 +100,9 @@ export interface CleanDeps {
   fetchImpl?: typeof fetch;
   now?: () => number;
   timeoutMs?: number;
+  /** Test hooks for bounded retry timing. */
+  sleep?: (milliseconds: number) => Promise<void>;
+  random?: () => number;
 }
 
 interface GeminiPart {
@@ -181,6 +185,31 @@ function buildUserPrompt(request: CleanRequest): string {
   return lines.join('\n');
 }
 
+const CLEAN_MAX_ATTEMPTS = 3;
+const CLEAN_RETRY_BASE_MS = 1_000;
+const CLEAN_RETRY_MAX_MS = 30_000;
+
+function isRetryableUpstreamStatus(status: number): boolean {
+  return status === 408 || status === 429 || status >= 500;
+}
+
+function retryDelayMilliseconds(
+  attempt: number,
+  retryAfterSeconds: number | undefined,
+  random: () => number,
+): number {
+  if (retryAfterSeconds !== undefined) {
+    return Math.min(CLEAN_RETRY_MAX_MS, Math.max(0, retryAfterSeconds * 1000));
+  }
+  const exponential = Math.min(CLEAN_RETRY_MAX_MS, CLEAN_RETRY_BASE_MS * 2 ** (attempt - 1));
+  const jitter = Math.min(250, exponential) * Math.min(1, Math.max(0, random()));
+  return Math.min(CLEAN_RETRY_MAX_MS, exponential + jitter);
+}
+
+function sleepMilliseconds(milliseconds: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, milliseconds));
+}
+
 export async function handleClean(
   request: Request,
   env: Env,
@@ -245,36 +274,57 @@ export async function handleClean(
 
   let response: Response;
   try {
-    response = await (deps.fetchImpl ?? fetch)(url, {
-      method: 'POST',
-      headers: {
-        'content-type': 'application/json',
-        'x-goog-api-key': env.GEMINI_API_KEY,
+    const fetchImpl = deps.fetchImpl ?? fetch;
+    const upstreamBody = JSON.stringify({
+      systemInstruction: {
+        parts: [{ text: buildCleanupSystemInstruction(parsed.data.cleanPrompt) }],
       },
-      body: JSON.stringify({
-        systemInstruction: {
-          parts: [{ text: buildCleanupSystemInstruction(parsed.data.cleanPrompt) }],
+      contents: [
+        {
+          role: 'user',
+          parts: [{ text: buildUserPrompt(parsed.data) }],
         },
-        contents: [
-          {
-            role: 'user',
-            parts: [{ text: buildUserPrompt(parsed.data) }],
-          },
-        ],
-        generationConfig: {
-          temperature: 0.15,
-          topP: 0.9,
-          maxOutputTokens: 16_384,
-        },
-      }),
-      signal,
+      ],
+      generationConfig: {
+        temperature: 0.15,
+        topP: 0.9,
+        maxOutputTokens: 16_384,
+      },
     });
-  } catch (error) {
-    const name = (error as { name?: string } | null)?.name;
-    if (name === 'AbortError' || name === 'TimeoutError') {
-      throw new HttpError(504, 'provider_timeout', 'The clean-up provider timed out.');
+    let attempt = 1;
+    for (;;) {
+      try {
+        response = await fetchImpl(url, {
+          method: 'POST',
+          headers: {
+            'content-type': 'application/json',
+            'x-goog-api-key': env.GEMINI_API_KEY,
+          },
+          body: upstreamBody,
+          signal,
+        });
+      } catch (error) {
+        const name = (error as { name?: string } | null)?.name;
+        if (name === 'AbortError' || name === 'TimeoutError') {
+          throw new HttpError(504, 'provider_timeout', 'The clean-up provider timed out.');
+        }
+        throw new HttpError(
+          502,
+          'provider_network_error',
+          'Could not reach the clean-up provider.',
+        );
+      }
+
+      if (response.ok) break;
+      if (attempt >= CLEAN_MAX_ATTEMPTS || !isRetryableUpstreamStatus(response.status)) break;
+      if (signal.aborted) break;
+
+      const retryAfterSeconds = parseRetryAfter(response.headers.get('retry-after'));
+      await response.body?.cancel().catch(() => undefined);
+      const sleep = deps.sleep ?? sleepMilliseconds;
+      await sleep(retryDelayMilliseconds(attempt, retryAfterSeconds, deps.random ?? Math.random));
+      attempt += 1;
     }
-    throw new HttpError(502, 'provider_network_error', 'Could not reach the clean-up provider.');
   } finally {
     clearTimeout(timeout);
   }
@@ -282,9 +332,7 @@ export async function handleClean(
   if (!response.ok) {
     const status = response.status;
     await response.body?.cancel().catch(() => undefined);
-    const retryAfterRaw = response.headers.get('retry-after');
-    const retryAfter =
-      retryAfterRaw && /^\d+$/.test(retryAfterRaw) ? Number(retryAfterRaw) : undefined;
+    const retryAfter = parseRetryAfter(response.headers.get('retry-after'));
     const code: ErrorCode =
       status === 401 || status === 403
         ? 'provider_auth_failed'

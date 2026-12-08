@@ -13,7 +13,7 @@ test('renders Arabic shaping, BiDi, mixed direction, and print PDF with embedded
   page,
 }, testInfo) => {
   await page.goto('/');
-  const fontUrl = new URL('/fonts/amiri/Amiri-Regular.ttf', 'http://localhost:5173').toString();
+  const fontUrl = new URL('/fonts/amiri/Amiri-Regular.ttf', page.url()).toString();
   await page.setContent(
     renderPdfHtml({
       title: 'محاضرة PDF synthetic',

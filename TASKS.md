@@ -462,6 +462,7 @@ Phase 0 exit criteria: **now met** for the locally actionable scope � provider
 - [x] Provide an optional �show changes� or comparison mode.
 - [x] Save clean transcript separately; never overwrite verbatim.
 - [x] Allow clean-up to be skipped entirely.
+- [x] Retry transient Gemini `408`, `429`, and `5xx` (including `provider_unavailable`) with at most **3 total attempts**, capped exponential backoff, jitter, `Retry-After`, and abort checks; never retry `400`, `401`, `403`, invalid output/requests, safety blocks, or permanent errors. Mocked tests; no content changes.
 
 **Acceptance:** Tests verify the outline → section → appendices order, no previous-slice leakage, punctuation-preserving sections, and the verbatim transcript remains byte-for-byte unchanged after clean-up.
 
