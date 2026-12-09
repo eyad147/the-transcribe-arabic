@@ -186,7 +186,10 @@ export const cleanRequestSchema = z.object({
   dialect: z.string().max(80).optional(),
   /** Omitted by older callers and treated as a single `section` request. */
   phase: z.enum(CLEAN_PHASES).optional(),
-  /** Additional user-specific preferences; cannot override the server safety instructions. */
+  /**
+   * Full replacement for the built-in base instructions. Server safety and
+   * current-phase requirements cannot be removed. Omitted/blank uses built-in.
+   */
   cleanPrompt: z.string().max(MAX_CLEAN_PROMPT_CHARS).optional(),
   /** Full Pass 1 outline, supplied as reference for every Pass 2 slice. */
   outline: z.string().max(MAX_CLEAN_OUTLINE_CHARS).optional(),

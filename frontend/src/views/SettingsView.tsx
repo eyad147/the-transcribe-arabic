@@ -241,7 +241,7 @@ export function SettingsView({ db, settings, onSave, onClearedAll }: SettingsVie
           </div>
 
           <label className="field" style={{ marginTop: '0.9rem' }}>
-            Clean prompt additions
+            Clean system prompt
             <textarea
               value={draft.cleanPrompt}
               onChange={(event) => update('cleanPrompt', event.target.value)}
@@ -251,9 +251,10 @@ export function SettingsView({ db, settings, onSave, onClearedAll }: SettingsVie
               spellCheck={false}
             />
             <span className="hint">
-              Extra instructions for Gemini clean-up ({draft.cleanPrompt.length}/
-              {MAX_CLEAN_PROMPT_CHARS}). Added on top of the verbatim-preserving Arabic lecture
-              prompt; it cannot override no-invention, order, or verbatim protections. No secrets.
+              Full replacement for the built-in clean-up instructions ({draft.cleanPrompt.length}/
+              {MAX_CLEAN_PROMPT_CHARS}). Leave empty to use the built-in Arabic lecture prompt.
+              Required no-invention, order, verbatim-preservation, current-phase, and output-safety
+              constraints are still applied. No secrets.
             </span>
           </label>
           <div className="row" style={{ marginTop: '0.45rem' }}>
