@@ -33,7 +33,7 @@ function client(
 }
 
 describe('Arabic lecture clean-up pipeline', () => {
-  it('sends user-specific additive instructions to outline, section, and appendices passes', async () => {
+  it('sends custom replacement instructions to outline, section, and appendices passes', async () => {
     const seen: CleanRequest[] = [];
     const custom = 'استخدم عبارة «مسألة» ولا تستخدم العبارة «مطلب»؛ حافظ على الأسلوب.';
     await cleanupTranscript(client(undefined, seen), text(100), {

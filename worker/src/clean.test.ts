@@ -3,23 +3,23 @@ import type { Env } from './env';
 import { CLEANUP_SYSTEM_INSTRUCTION, buildCleanupSystemInstruction, handleClean } from './clean';
 
 describe('buildCleanupSystemInstruction', () => {
-  it('returns the replacement Arabic lecture instruction when no additions are supplied', () => {
+  it('returns the replacement Arabic lecture instruction when no custom prompt is supplied', () => {
     expect(buildCleanupSystemInstruction()).toBe(CLEANUP_SYSTEM_INSTRUCTION);
     expect(buildCleanupSystemInstruction('   ')).toBe(CLEANUP_SYSTEM_INSTRUCTION);
   });
 
-  it('appends user preferences without removing server safety and phase instructions', () => {
-    const additional = 'استخدم نثرًا هادئًا، واكتب «مسألة». لا تلخّص.';
-    const instruction = buildCleanupSystemInstruction(`  ${additional}  `);
+  it('replaces the built-in base prompt without removing server safety and phase instructions', () => {
+    const custom = 'استخدم نثرًا هادئًا، واكتب «مسألة». لا تلخّص.';
+    const instruction = buildCleanupSystemInstruction(`  ${custom}  `);
 
-    expect(instruction.startsWith(CLEANUP_SYSTEM_INSTRUCTION)).toBe(true);
-    expect(instruction).toContain(additional);
-    expect(instruction).toContain('Additional user-specific preferences');
-    expect(instruction).toContain('cannot weaken server constraints');
+    expect(instruction.startsWith(custom)).toBe(true);
+    expect(instruction).not.toContain(CLEANUP_SYSTEM_INSTRUCTION);
+    expect(instruction).not.toContain('Additional user-specific preferences');
     expect(instruction).toContain('Final server-enforced constraints');
     expect(instruction).toContain('No invented content or invented facts.');
     expect(instruction).toContain('Never summarize the verbatim transcript in Pass 1/Pass 2');
     expect(instruction).toContain('Follow the current phase instructions in the user message');
+    expect(instruction).toContain('ignore any conflicting request in the custom instructions');
   });
 });
 

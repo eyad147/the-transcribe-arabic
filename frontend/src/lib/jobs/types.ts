@@ -120,7 +120,7 @@ export interface AppSettings {
   audioProfile: AudioProfileId;
   language: LanguageCode;
   provider: ProviderId;
-  /** Additional user-specific clean-up preferences; server hard rules still win. */
+  /** Custom replacement clean-up instructions; server hard rules still win. Blank uses built-in. */
   cleanPrompt: string;
   keepSourceCopy: boolean;
   direction: 'auto' | 'rtl' | 'ltr';
