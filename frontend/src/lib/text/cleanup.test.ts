@@ -2,6 +2,12 @@ import { describe, expect, it, vi } from 'vitest';
 import type { CleanRequest } from '@alt/shared';
 import { cleanupTranscript, type CleanupClient } from './cleanup';
 
+/**
+ * Test-only shorthand standing in for the Settings prompt. It is deliberately
+ * not the real default system prompt; only the pass-through contract matters.
+ */
+const TEST_PROMPT = 'تعليمات اختبار: نظّم النص دون تغيير المعنى.';
+
 const OUTLINE = '## المقدمة\n## المسألة الأولى\n## المسألة الثانية';
 const APPENDICES =
   '## المسرد\n- **المصطلح:** تعريفه وفق الدرس\n\n## قائمة المراجعة النصية\n- آية — الموضع: المقدمة';
@@ -33,7 +39,7 @@ function client(
 }
 
 describe('Arabic lecture clean-up pipeline', () => {
-  it('sends user-specific additive instructions to outline, section, and appendices passes', async () => {
+  it('sends the trimmed system prompt to outline, section, and appendices passes', async () => {
     const seen: CleanRequest[] = [];
     const custom = 'استخدم عبارة «مسألة» ولا تستخدم العبارة «مطلب»؛ حافظ على الأسلوب.';
     await cleanupTranscript(client(undefined, seen), text(100), {
@@ -53,6 +59,7 @@ describe('Arabic lecture clean-up pipeline', () => {
     const original = source;
     const result = await cleanupTranscript(client(undefined, seen), source, {
       targetWords: 2000,
+      cleanPrompt: TEST_PROMPT,
     });
 
     expect(result.sectionCount).toBe(3);
@@ -84,6 +91,7 @@ describe('Arabic lecture clean-up pipeline', () => {
     const progress: number[] = [];
     const result = await cleanupTranscript(client(), text(4200), {
       targetWords: 2000,
+      cleanPrompt: TEST_PROMPT,
       onProgress: (completed) => progress.push(completed),
     });
     expect(progress).toEqual([1, 2, 3]);
@@ -98,7 +106,10 @@ describe('Arabic lecture clean-up pipeline', () => {
         meta: { truncated: true },
       }),
     };
-    expect((await cleanupTranscript(fake, text(100), { targetWords: 50 })).truncated).toBe(true);
+    expect(
+      (await cleanupTranscript(fake, text(100), { targetWords: 50, cleanPrompt: TEST_PROMPT }))
+        .truncated,
+    ).toBe(true);
   });
 
   it('batches long outlines and appendices under the request limit', async () => {
@@ -106,6 +117,7 @@ describe('Arabic lecture clean-up pipeline', () => {
     const result = await cleanupTranscript(client(undefined, seen), text(4500), {
       targetWords: 500,
       batchChars: 1200,
+      cleanPrompt: TEST_PROMPT,
     });
     expect(seen.filter((request) => request.phase === 'outline').length).toBeGreaterThan(1);
     expect(seen.filter((request) => request.phase === 'appendices').length).toBeGreaterThan(1);
@@ -119,7 +131,9 @@ describe('Arabic lecture clean-up pipeline', () => {
         throw new Error('provider down');
       },
     };
-    await expect(cleanupTranscript(fake, text(100))).rejects.toThrow('provider down');
+    await expect(cleanupTranscript(fake, text(100), { cleanPrompt: TEST_PROMPT })).rejects.toThrow(
+      'provider down',
+    );
   });
 
   it('returns an empty result for blank text', async () => {
@@ -135,6 +149,20 @@ describe('Arabic lecture clean-up pipeline', () => {
     expect(result.text).toBe('نص قصير');
     expect(result.model).toBe('none');
     expect(fake.clean).not.toHaveBeenCalled();
+  });
+
+  it('rejects a missing or blank system prompt before any provider call', async () => {
+    const missing = client();
+    await expect(cleanupTranscript(missing, text(100))).rejects.toThrow(
+      'Set a system prompt in Settings before sending to AI.',
+    );
+    expect(missing.clean).not.toHaveBeenCalled();
+
+    const blank = client();
+    await expect(cleanupTranscript(blank, text(100), { cleanPrompt: '   \n\t ' })).rejects.toThrow(
+      'Set a system prompt in Settings before sending to AI.',
+    );
+    expect(blank.clean).not.toHaveBeenCalled();
   });
 
   it('stops when the signal is aborted before Pass 1', async () => {
@@ -160,7 +188,11 @@ describe('Arabic lecture clean-up pipeline', () => {
       },
     };
     await expect(
-      cleanupTranscript(fake, text(4500), { signal: controller.signal, targetWords: 2000 }),
+      cleanupTranscript(fake, text(4500), {
+        signal: controller.signal,
+        targetWords: 2000,
+        cleanPrompt: TEST_PROMPT,
+      }),
     ).rejects.toThrow('cancelled');
     expect(calls).toBeGreaterThan(1);
   });

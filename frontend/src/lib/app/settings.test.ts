@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { MAX_CHUNK_SECONDS, MAX_OVERLAP_SECONDS, MIN_CHUNK_SECONDS } from '@alt/shared';
+import {
+  DEFAULT_AI_SYSTEM_PROMPT,
+  MAX_CHUNK_SECONDS,
+  MAX_OVERLAP_SECONDS,
+  MIN_CHUNK_SECONDS,
+} from '@alt/shared';
 import { DEFAULT_SETTINGS, type AppSettings } from '../jobs/types';
 import { mergeSettings } from './settings';
 
@@ -60,13 +65,16 @@ describe('mergeSettings', () => {
     expect(merged.overlapSeconds).toBeLessThan(merged.chunkSeconds);
   });
 
-  it('keeps valid custom clean-up instructions, trimmed and bounded; malformed values fall back', () => {
+  it('keeps a valid custom system prompt, trimmed and bounded; blank values fall back', () => {
     expect(mergeSettings({ cleanPrompt: '  استخدم نثرًا هادئًا.  ' }).cleanPrompt).toBe(
       'استخدم نثرًا هادئًا.',
     );
     expect(mergeSettings({ cleanPrompt: 'x'.repeat(13_000) }).cleanPrompt).toHaveLength(12_000);
-    expect(mergeSettings({ cleanPrompt: null }).cleanPrompt).toBe(DEFAULT_SETTINGS.cleanPrompt);
-    expect(mergeSettings({ cleanPrompt: 12 }).cleanPrompt).toBe(DEFAULT_SETTINGS.cleanPrompt);
+    expect(mergeSettings({ cleanPrompt: '' }).cleanPrompt).toBe(DEFAULT_AI_SYSTEM_PROMPT);
+    expect(mergeSettings({ cleanPrompt: '   ' }).cleanPrompt).toBe(DEFAULT_AI_SYSTEM_PROMPT);
+    expect(mergeSettings({ cleanPrompt: null }).cleanPrompt).toBe(DEFAULT_AI_SYSTEM_PROMPT);
+    expect(mergeSettings({ cleanPrompt: 12 }).cleanPrompt).toBe(DEFAULT_AI_SYSTEM_PROMPT);
+    expect(mergeSettings({}).cleanPrompt).toBe(DEFAULT_AI_SYSTEM_PROMPT);
   });
 
   it('preserves valid stored settings and ignores unknown fields', () => {
@@ -88,7 +96,7 @@ describe('mergeSettings', () => {
       audioProfile: 'mp3-64',
       language: 'en',
       provider: 'groq',
-      cleanPrompt: '',
+      cleanPrompt: DEFAULT_AI_SYSTEM_PROMPT,
       keepSourceCopy: false,
       direction: 'rtl',
     };

@@ -12,6 +12,8 @@ import {
   parseLanguage,
   sanitizeFilename,
   authSessionSchema,
+  DEFAULT_AI_SYSTEM_PROMPT,
+  MAX_CLEAN_PROMPT_CHARS,
 } from './index';
 
 describe('opaque ids', () => {
@@ -104,40 +106,57 @@ describe('request schemas', () => {
   });
 
   it('validates clean-up payloads', () => {
-    expect(cleanRequestSchema.safeParse({ text: 'a'.repeat(40) }).success).toBe(true);
-    expect(cleanRequestSchema.safeParse({ text: 'short' }).success).toBe(false);
+    const cleanPrompt = 'تعليمات تنسيق تجريبية';
+    const text = 'a'.repeat(40);
+    const accepts = (payload: Record<string, unknown>): boolean =>
+      cleanRequestSchema.safeParse(payload).success;
+
+    expect(accepts({ text, cleanPrompt })).toBe(true);
+    expect(accepts({ text: 'short', cleanPrompt })).toBe(false);
+    expect(accepts({ text, context: 'x'.repeat(2001), cleanPrompt })).toBe(false);
     expect(
-      cleanRequestSchema.safeParse({ text: 'a'.repeat(40), context: 'x'.repeat(2001) }).success,
-    ).toBe(false);
-    expect(
-      cleanRequestSchema.safeParse({
-        text: 'a'.repeat(40),
+      accepts({
+        text,
+        cleanPrompt,
         phase: 'section',
         outline: '## المقدمة',
         sectionIndex: 2,
         sectionCount: 5,
-      }).success,
+      }),
     ).toBe(true);
+    expect(accepts({ text, cleanPrompt: 'x'.repeat(12_000) })).toBe(true);
+    expect(accepts({ text, cleanPrompt: 'x'.repeat(12_001) })).toBe(false);
+    expect(accepts({ text, phase: 'unknown', cleanPrompt })).toBe(false);
+    expect(accepts({ text, outline: 'x'.repeat(40_001), cleanPrompt })).toBe(false);
+    expect(accepts({ text, sectionIndex: 0, cleanPrompt })).toBe(false);
+  });
+
+  it('requires the system prompt and trims surrounding whitespace', () => {
+    const text = 'a'.repeat(40);
+    // The Settings prompt is the only system instruction, so it is mandatory.
+    expect(cleanRequestSchema.safeParse({ text }).success).toBe(false);
+    expect(cleanRequestSchema.safeParse({ text, cleanPrompt: '' }).success).toBe(false);
+    expect(cleanRequestSchema.safeParse({ text, cleanPrompt: '   \n\t ' }).success).toBe(false);
+
+    const parsed = cleanRequestSchema.safeParse({ text, cleanPrompt: '  تعليمات  ' });
+    expect(parsed.success).toBe(true);
+    expect(parsed.success ? parsed.data.cleanPrompt : null).toBe('تعليمات');
+
+    // Trailing/leading whitespace is trimmed before the length cap is applied.
+    const padded = cleanRequestSchema.safeParse({
+      text,
+      cleanPrompt: `  ${'x'.repeat(MAX_CLEAN_PROMPT_CHARS)}  `,
+    });
+    expect(padded.success).toBe(true);
+  });
+
+  it('ships a default system prompt that fits the schema', () => {
+    expect(DEFAULT_AI_SYSTEM_PROMPT.trim().length).toBeGreaterThan(0);
+    expect(DEFAULT_AI_SYSTEM_PROMPT.length).toBeLessThanOrEqual(MAX_CLEAN_PROMPT_CHARS);
+    expect(DEFAULT_AI_SYSTEM_PROMPT.endsWith('---')).toBe(true);
     expect(
-      cleanRequestSchema.safeParse({
-        text: 'a'.repeat(40),
-        cleanPrompt: 'x'.repeat(12_000),
-      }).success,
+      cleanRequestSchema.safeParse({ text: 'a'.repeat(40), cleanPrompt: DEFAULT_AI_SYSTEM_PROMPT })
+        .success,
     ).toBe(true);
-    expect(
-      cleanRequestSchema.safeParse({
-        text: 'a'.repeat(40),
-        cleanPrompt: 'x'.repeat(12_001),
-      }).success,
-    ).toBe(false);
-    expect(cleanRequestSchema.safeParse({ text: 'a'.repeat(40), phase: 'unknown' }).success).toBe(
-      false,
-    );
-    expect(
-      cleanRequestSchema.safeParse({ text: 'a'.repeat(40), outline: 'x'.repeat(40_001) }).success,
-    ).toBe(false);
-    expect(cleanRequestSchema.safeParse({ text: 'a'.repeat(40), sectionIndex: 0 }).success).toBe(
-      false,
-    );
   });
 });

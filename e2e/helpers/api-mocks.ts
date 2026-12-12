@@ -13,11 +13,23 @@ export interface MockedTranscribeCall {
   chunkId: string;
 }
 
+export interface MockedCleanCall {
+  phase?: string;
+  cleanPrompt?: string;
+  text?: string;
+  outline?: string;
+  sectionIndex?: number;
+  sectionCount?: number;
+}
+
 export interface ApiMockState {
   authCalls: MockedAuthCall[];
   capabilitiesCalls: number;
   transcribeCalls: MockedTranscribeCall[];
+  /** Number of /api/clean requests; kept for specs that only count calls. */
   cleanCalls: number;
+  /** Parsed /api/clean request bodies, in request order. */
+  cleanBodies: MockedCleanCall[];
 }
 
 /** Synthetic Arabic transcript text; no real audio or provider output is used. */
@@ -30,13 +42,14 @@ export const DEFAULT_MOCK_TRANSCRIBE_TEXT =
  */
 export async function installApiMocks(
   page: Page,
-  options: { transcribeText?: string } = {},
+  options: { transcribeText?: string; cleanupConfigured?: boolean } = {},
 ): Promise<ApiMockState> {
   const state: ApiMockState = {
     authCalls: [],
     capabilitiesCalls: 0,
     transcribeCalls: [],
     cleanCalls: 0,
+    cleanBodies: [],
   };
   const text = options.transcribeText ?? DEFAULT_MOCK_TRANSCRIBE_TEXT;
 
@@ -74,7 +87,7 @@ export async function installApiMocks(
           { id: 'cohere', configured: true, timestamps: false },
           { id: 'groq', configured: true, timestamps: true },
         ],
-        cleanup: { configured: false },
+        cleanup: { configured: options.cleanupConfigured ?? false },
         limits: { maxAudioBytes: 24_000_000, maxCleanTextChars: 4000 },
       },
     });
@@ -102,12 +115,13 @@ export async function installApiMocks(
 
   await page.route('**/api/clean', async (route) => {
     state.cleanCalls += 1;
-    let request: { phase?: string } = {};
+    let request: MockedCleanCall = {};
     try {
-      request = (await route.request().postDataJSON()) as { phase?: string };
+      request = (await route.request().postDataJSON()) as MockedCleanCall;
     } catch {
       request = {};
     }
+    state.cleanBodies.push(request);
     const responseText =
       request.phase === 'outline'
         ? '## المقدمة\n## الموضوع الأول'

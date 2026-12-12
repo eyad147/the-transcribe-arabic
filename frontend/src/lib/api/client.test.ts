@@ -241,6 +241,7 @@ describe('API client', () => {
     const result = await client(fetchImpl).clean({
       text: 'نص طويل بما يكفي للتنظيف',
       phase: 'section',
+      cleanPrompt: 'تعليمات تجريبية للنظام',
       outline: '## المخطط',
       sectionIndex: 1,
       sectionCount: 2,
@@ -251,6 +252,7 @@ describe('API client', () => {
     expect(JSON.parse(String(init?.[1].body))).toEqual({
       text: 'نص طويل بما يكفي للتنظيف',
       phase: 'section',
+      cleanPrompt: 'تعليمات تجريبية للنظام',
       outline: '## المخطط',
       sectionIndex: 1,
       sectionCount: 2,

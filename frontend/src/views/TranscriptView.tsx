@@ -198,6 +198,10 @@ export function TranscriptView({
       setError('Text clean-up is not configured on the Worker (GEMINI_API_KEY is missing).');
       return;
     }
+    if (!settings.cleanPrompt?.trim()) {
+      setError('Set a system prompt in Settings before sending to AI.');
+      return;
+    }
     setCleaning(true);
     setError(null);
     setNotice(null);
@@ -223,17 +227,17 @@ export function TranscriptView({
         updatedAt: Date.now(),
       });
       setNotice(
-        `Clean transcript saved (${result.sectionCount} section${result.sectionCount === 1 ? '' : 's'}), model ${result.model}. The verbatim text is unchanged.`,
+        `AI transcript saved (${result.sectionCount} section${result.sectionCount === 1 ? '' : 's'}), model ${result.model}. The verbatim text is unchanged.`,
       );
       if (result.truncated) {
         setError(
-          'At least one clean-up section was truncated by the provider. Review the end of that section.',
+          'At least one AI section was truncated by the provider. Review the end of that section.',
         );
       }
       await load();
       setTab('clean');
     } catch (caught) {
-      setError(caught instanceof Error ? caught.message : 'Clean-up failed.');
+      setError(caught instanceof Error ? caught.message : 'Sending to AI failed.');
     } finally {
       setCleaning(false);
       setCleanProgress(null);
@@ -625,7 +629,7 @@ export function TranscriptView({
             {shownText || (
               <span className="muted">
                 {tab === 'clean'
-                  ? 'No clean transcript yet. Run clean-up below; the verbatim text is never changed.'
+                  ? 'No clean transcript yet. Use Send to AI below; the verbatim text is never changed.'
                   : 'This transcript is empty.'}
               </span>
             )}
@@ -639,8 +643,9 @@ export function TranscriptView({
               type="button"
               onClick={() => void runCleanup()}
               disabled={cleaning}
+              title="Send the verbatim transcript to the configured AI using your Settings system prompt"
             >
-              {cleaning ? 'Cleaning…' : cleanText ? 'Re-run clean-up' : 'Clean with Gemini'}
+              {cleaning ? 'Sending to AI…' : 'Send to AI'}
             </button>
             {cleaning && cleanProgress ? (
               <span className="muted small">
