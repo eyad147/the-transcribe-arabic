@@ -186,8 +186,12 @@ export const cleanRequestSchema = z.object({
   dialect: z.string().max(80).optional(),
   /** Omitted by older callers and treated as a single `section` request. */
   phase: z.enum(CLEAN_PHASES).optional(),
-  /** Additional user-specific preferences; cannot override the server safety instructions. */
-  cleanPrompt: z.string().max(MAX_CLEAN_PROMPT_CHARS).optional(),
+  /**
+   * The exact system prompt sent to the AI as the sole system instruction;
+   * nothing is appended by the server. Surrounding whitespace is trimmed and an
+   * empty value is rejected, so the request always carries a real prompt.
+   */
+  cleanPrompt: z.string().trim().min(1).max(MAX_CLEAN_PROMPT_CHARS),
   /** Full Pass 1 outline, supplied as reference for every Pass 2 slice. */
   outline: z.string().max(MAX_CLEAN_OUTLINE_CHARS).optional(),
   /** 1-based position of the current slice, used to keep Pass 2 bounded. */

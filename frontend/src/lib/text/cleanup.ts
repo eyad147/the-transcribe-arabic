@@ -15,7 +15,11 @@ export interface CleanupClient {
 export interface CleanupOptions extends SectionOptions {
   /** Dialect hint for the prompt, e.g. "Egyptian Arabic". */
   dialect?: string;
-  /** Additional user-specific instructions; server hard rules still win. */
+  /**
+   * The exact system prompt sent to the AI as the sole system instruction
+   * (trimmed); required by the shared schema — callers must supply the Settings
+   * prompt (see DEFAULT_AI_SYSTEM_PROMPT).
+   */
   cleanPrompt?: string;
   signal?: AbortSignal;
   onProgress?: (completedSections: number, totalSections: number) => void;
@@ -162,6 +166,11 @@ function ensureNotAborted(signal?: AbortSignal): void {
  *    only structural context. Previous slices are never re-sent or rewritten.
  * 3. A final pass appends the glossary and the textual review list.
  *
+ * Every pass sends `options.cleanPrompt` (trimmed) as the sole system
+ * instruction; the server appends nothing to it. The shared request schema
+ * requires a non-empty prompt, so an empty one fails fast before any provider
+ * call rather than producing a partial, invalid request.
+ *
  * The input text is never mutated. The caller stores the result in the `clean`
  * field; the verbatim transcript stays byte-for-byte unchanged.
  */
@@ -187,11 +196,18 @@ export async function cleanupTranscript(
     return { text, model: 'none', sectionCount: sections.length, truncated: false, outline: '' };
   }
 
+  // The Settings prompt is the only system instruction the provider receives,
+  // and the shared request schema requires it. Fail before the first request so
+  // an empty prompt never causes an invalid payload or partial provider spend.
+  const cleanPrompt = options.cleanPrompt?.trim();
+  if (!cleanPrompt) {
+    throw new Error('Set a system prompt in Settings before sending to AI.');
+  }
+
   const batchChars = Math.min(options.batchChars ?? MAX_CLEAN_TEXT_CHARS, MAX_CLEAN_TEXT_CHARS);
   let model = '';
   let truncated = false;
 
-  const cleanPrompt = options.cleanPrompt?.trim();
   const outlineBatches =
     trimmed.length <= batchChars
       ? [trimmed]
@@ -207,7 +223,7 @@ export async function cleanupTranscript(
       text: batch,
       phase: 'outline',
       ...(options.dialect ? { dialect: options.dialect } : {}),
-      ...(cleanPrompt ? { cleanPrompt } : {}),
+      cleanPrompt,
     });
     if (response.text.trim()) outlineParts.push(response.text);
     model = response.model || model;
@@ -229,7 +245,7 @@ export async function cleanupTranscript(
       phase: 'section',
       ...(outline ? { outline } : {}),
       ...(options.dialect ? { dialect: options.dialect } : {}),
-      ...(cleanPrompt ? { cleanPrompt } : {}),
+      cleanPrompt,
       sectionIndex: position + 1,
       sectionCount: sections.length,
     });
@@ -258,7 +274,7 @@ export async function cleanupTranscript(
         phase: 'appendices',
         ...(outline ? { outline } : {}),
         ...(options.dialect ? { dialect: options.dialect } : {}),
-        ...(cleanPrompt ? { cleanPrompt } : {}),
+        cleanPrompt,
       });
       if (response.text.trim()) parts.push(response.text);
       model = response.model || model;

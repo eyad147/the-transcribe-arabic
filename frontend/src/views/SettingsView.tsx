@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import {
   AUDIO_PROFILES,
   AUDIO_PROFILE_DEFINITIONS,
+  DEFAULT_AI_SYSTEM_PROMPT,
   LANGUAGE_OPTIONS,
   MAX_CHUNK_SECONDS,
   MAX_CLEAN_PROMPT_CHARS,
@@ -58,6 +59,11 @@ export function SettingsView({ db, settings, onSave, onClearedAll }: SettingsVie
       }
       if (draft.overlapSeconds < 0 || draft.overlapSeconds >= draft.chunkSeconds) {
         throw new Error('Overlap must be smaller than the chunk length.');
+      }
+      if (!draft.cleanPrompt.trim()) {
+        throw new Error(
+          'The system prompt for AI cannot be empty. Use "Reset to default system prompt" to restore the built-in text.',
+        );
       }
       await onSave(draft);
       setNotice('Settings saved. They apply to new jobs; running jobs keep their original plan.');
@@ -241,7 +247,7 @@ export function SettingsView({ db, settings, onSave, onClearedAll }: SettingsVie
           </div>
 
           <label className="field" style={{ marginTop: '0.9rem' }}>
-            Clean prompt additions
+            System prompt for AI
             <textarea
               value={draft.cleanPrompt}
               onChange={(event) => update('cleanPrompt', event.target.value)}
@@ -251,18 +257,18 @@ export function SettingsView({ db, settings, onSave, onClearedAll }: SettingsVie
               spellCheck={false}
             />
             <span className="hint">
-              Extra instructions for Gemini clean-up ({draft.cleanPrompt.length}/
-              {MAX_CLEAN_PROMPT_CHARS}). Added on top of the verbatim-preserving Arabic lecture
-              prompt; it cannot override no-invention, order, or verbatim protections. No secrets.
+              This exact text — and nothing else — is sent as the system instruction when you click
+              "Send to AI"; the app and Worker add nothing extra ({draft.cleanPrompt.length}/
+              {MAX_CLEAN_PROMPT_CHARS}). No secrets.
             </span>
           </label>
           <div className="row" style={{ marginTop: '0.45rem' }}>
             <button
               className="btn btn-ghost btn-sm"
               type="button"
-              onClick={() => update('cleanPrompt', '')}
+              onClick={() => update('cleanPrompt', DEFAULT_AI_SYSTEM_PROMPT)}
             >
-              Reset clean prompt
+              Reset to default system prompt
             </button>
           </div>
 

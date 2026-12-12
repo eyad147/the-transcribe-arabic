@@ -1,25 +1,30 @@
 import { describe, expect, it } from 'vitest';
 import type { Env } from './env';
-import { CLEANUP_SYSTEM_INSTRUCTION, buildCleanupSystemInstruction, handleClean } from './clean';
+import { buildCleanupSystemInstruction, handleClean } from './clean';
+
+const TEST_CLEAN_PROMPT = 'تعليمات تجريبية للنظام';
 
 describe('buildCleanupSystemInstruction', () => {
-  it('returns the replacement Arabic lecture instruction when no additions are supplied', () => {
-    expect(buildCleanupSystemInstruction()).toBe(CLEANUP_SYSTEM_INSTRUCTION);
-    expect(buildCleanupSystemInstruction('   ')).toBe(CLEANUP_SYSTEM_INSTRUCTION);
+  it('returns the supplied prompt trimmed and otherwise untouched', () => {
+    expect(buildCleanupSystemInstruction('  abc  ')).toBe('abc');
+    expect(buildCleanupSystemInstruction('abc')).toBe('abc');
   });
 
-  it('appends user preferences without removing server safety and phase instructions', () => {
-    const additional = 'استخدم نثرًا هادئًا، واكتب «مسألة». لا تلخّص.';
-    const instruction = buildCleanupSystemInstruction(`  ${additional}  `);
+  it('returns an Arabic custom prompt byte-identical after trimming', () => {
+    const prompt = '  تعليمات مُشكَّلة: «مسألة» ــ لا تلخّص، واكتب النثر.  ';
+    const instruction = buildCleanupSystemInstruction(prompt);
 
-    expect(instruction.startsWith(CLEANUP_SYSTEM_INSTRUCTION)).toBe(true);
-    expect(instruction).toContain(additional);
-    expect(instruction).toContain('Additional user-specific preferences');
-    expect(instruction).toContain('cannot weaken server constraints');
-    expect(instruction).toContain('Final server-enforced constraints');
-    expect(instruction).toContain('No invented content or invented facts.');
-    expect(instruction).toContain('Never summarize the verbatim transcript in Pass 1/Pass 2');
-    expect(instruction).toContain('Follow the current phase instructions in the user message');
+    expect(instruction).toBe(prompt.trim());
+    expect(instruction).toBe('تعليمات مُشكَّلة: «مسألة» ــ لا تلخّص، واكتب النثر.');
+  });
+
+  it('appends no server wrapper text around the user prompt', () => {
+    const instruction = buildCleanupSystemInstruction(TEST_CLEAN_PROMPT);
+
+    expect(instruction).toBe(TEST_CLEAN_PROMPT);
+    expect(instruction).not.toContain('Additional user-specific preferences');
+    expect(instruction).not.toContain('Final server-enforced constraints');
+    expect(instruction).not.toContain('أنت محرر متخصص');
   });
 });
 
@@ -34,16 +39,88 @@ function testEnv(): Env {
   return { GEMINI_API_KEY: 'test-key', ALLOW_DEV_UPSTREAM: '0' };
 }
 
-function testRequest(): Request {
+function cleanPayload(overrides: Record<string, unknown> = {}): Record<string, unknown> {
+  return {
+    text: 'هذا نص تجريبي طويل بما يكفي للاختبار.',
+    phase: 'section',
+    cleanPrompt: TEST_CLEAN_PROMPT,
+    ...overrides,
+  };
+}
+
+function testRequest(overrides: Record<string, unknown> = {}): Request {
   return new Request('http://localhost/api/clean', {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({
-      text: 'هذا نص تجريبي طويل بما يكفي للاختبار.',
-      phase: 'section',
-    }),
+    body: JSON.stringify(cleanPayload(overrides)),
   });
 }
+
+describe('handleClean request validation', () => {
+  it('rejects a missing cleanPrompt without calling the provider', async () => {
+    let calls = 0;
+    const fetchImpl: typeof fetch = async () => {
+      calls += 1;
+      return upstreamSuccess();
+    };
+
+    await expect(
+      handleClean(testRequest({ cleanPrompt: undefined }), testEnv(), {}, 'req_missing_prompt', {
+        fetchImpl,
+        sleep: async () => undefined,
+        random: () => 0,
+      }),
+    ).rejects.toMatchObject({ code: 'invalid_request', status: 400 });
+    expect(calls).toBe(0);
+  });
+
+  it('rejects a whitespace-only cleanPrompt without calling the provider', async () => {
+    let calls = 0;
+    const fetchImpl: typeof fetch = async () => {
+      calls += 1;
+      return upstreamSuccess();
+    };
+
+    await expect(
+      handleClean(testRequest({ cleanPrompt: '   \n\t  ' }), testEnv(), {}, 'req_blank_prompt', {
+        fetchImpl,
+        sleep: async () => undefined,
+        random: () => 0,
+      }),
+    ).rejects.toMatchObject({ code: 'invalid_request', status: 400 });
+    expect(calls).toBe(0);
+  });
+
+  it('sends the trimmed cleanPrompt as the sole system instruction', async () => {
+    const sentPrompt = '  تعليمات مخصصة: استخدم «مسألة» ولا تلخّص.  ';
+    let upstreamBody: {
+      systemInstruction: { parts: Array<{ text: string }> };
+      contents: Array<{ parts: Array<{ text: string }> }>;
+    } | null = null;
+    const fetchImpl: typeof fetch = async (_url, init) => {
+      upstreamBody = JSON.parse(String(init?.body));
+      return upstreamSuccess();
+    };
+
+    const response = await handleClean(
+      testRequest({ cleanPrompt: sentPrompt }),
+      testEnv(),
+      {},
+      'req_prompt_passthrough',
+      { fetchImpl },
+    );
+
+    expect(response.status).toBe(200);
+    expect(upstreamBody).not.toBeNull();
+    const body = upstreamBody as unknown as {
+      systemInstruction: { parts: Array<{ text: string }> };
+      contents: Array<{ parts: Array<{ text: string }> }>;
+    };
+    expect(body.systemInstruction.parts[0]?.text).toBe(sentPrompt.trim());
+    expect(body.systemInstruction.parts[0]?.text).toBe('تعليمات مخصصة: استخدم «مسألة» ولا تلخّص.');
+    expect(body.contents[0]?.parts[0]?.text).toContain('شريحة التفريغ الخاصة بهذا المقطع فقط');
+  });
+});
 
 describe('handleClean transient retries', () => {
   it('retries transient 5xx with exponential backoff, jitter, and Retry-After, then succeeds', async () => {
