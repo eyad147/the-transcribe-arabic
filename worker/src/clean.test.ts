@@ -120,6 +120,34 @@ describe('handleClean request validation', () => {
     expect(body.systemInstruction.parts[0]?.text).toBe('تعليمات مخصصة: استخدم «مسألة» ولا تلخّص.');
     expect(body.contents[0]?.parts[0]?.text).toContain('شريحة التفريغ الخاصة بهذا المقطع فقط');
   });
+
+  it('raw phase sends the text verbatim as the only user message', async () => {
+    const rawText = 'سطر أول من النص التجريبي\n\nسطر ثانٍ من النص التجريبي الطويل بما يكفي.';
+    let upstreamBody: {
+      systemInstruction: { parts: Array<{ text: string }> };
+      contents: Array<{ parts: Array<{ text: string }> }>;
+    } | null = null;
+    const fetchImpl: typeof fetch = async (_url, init) => {
+      upstreamBody = JSON.parse(String(init?.body));
+      return upstreamSuccess();
+    };
+
+    const response = await handleClean(
+      testRequest({ text: rawText, phase: 'raw', cleanPrompt: 'أرسل ثلاث نقاط فقط' }),
+      testEnv(),
+      {},
+      'req_raw_passthrough',
+      { fetchImpl },
+    );
+
+    expect(response.status).toBe(200);
+    const body = upstreamBody as unknown as {
+      systemInstruction: { parts: Array<{ text: string }> };
+      contents: Array<{ parts: Array<{ text: string }> }>;
+    };
+    expect(body.systemInstruction.parts[0]?.text).toBe('أرسل ثلاث نقاط فقط');
+    expect(body.contents[0]?.parts[0]?.text).toBe(rawText);
+  });
 });
 
 describe('handleClean transient retries', () => {

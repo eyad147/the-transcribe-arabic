@@ -52,6 +52,11 @@ export function buildCleanupSystemInstruction(cleanPrompt: string): string {
 
 function buildUserPrompt(request: CleanRequest): string {
   const { text, context, dialect, phase, outline, sectionIndex, sectionCount } = request;
+
+  // Generic Send-to-AI mode: the user message is the text only. The Settings
+  // system prompt is the sole instruction the model receives.
+  if (phase === 'raw') return text;
+
   const lines: string[] = [];
   if (dialect) lines.push(`تلميح اللهجة (للسياق فقط): ${dialect}`);
 
