@@ -124,6 +124,7 @@ describe('request schemas', () => {
         sectionCount: 5,
       }),
     ).toBe(true);
+    expect(accepts({ text, cleanPrompt, phase: 'raw' })).toBe(true);
     expect(accepts({ text, cleanPrompt: 'x'.repeat(12_000) })).toBe(true);
     expect(accepts({ text, cleanPrompt: 'x'.repeat(12_001) })).toBe(false);
     expect(accepts({ text, phase: 'unknown', cleanPrompt })).toBe(false);

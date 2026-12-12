@@ -43,7 +43,7 @@ test.describe('mocked transcription and export', () => {
 
     await signIn(page);
 
-    // A distinctive synthetic prompt proves the exact Settings text reaches every phase.
+    // A distinctive custom prompt proves generic Send-to-AI mode (single raw call, no phases).
     const syntheticPrompt = 'نص تجريبي مميز للاختبار الآلي فقط.';
     await page.getByRole('link', { name: 'Settings' }).click();
     const promptBox = page.getByRole('textbox', { name: /System prompt for AI/ });
@@ -77,12 +77,10 @@ test.describe('mocked transcription and export', () => {
     await sendToAi.click();
     await expect(page.getByText(/AI transcript saved/)).toBeVisible();
 
-    // Every outline/section/appendices request carries the trimmed Settings prompt verbatim.
+    // A custom prompt uses one generic raw call carrying the trimmed Settings prompt verbatim.
     expect(state.cleanCalls).toBe(state.cleanBodies.length);
-    expect(state.cleanBodies.length).toBeGreaterThanOrEqual(3);
-    expect(new Set(state.cleanBodies.map((body) => body.phase))).toEqual(
-      new Set(['outline', 'section', 'appendices']),
-    );
+    expect(state.cleanBodies.length).toBe(1);
+    expect(new Set(state.cleanBodies.map((body) => body.phase))).toEqual(new Set(['raw']));
     for (const body of state.cleanBodies) {
       expect(body.cleanPrompt).toBe(syntheticPrompt.trim());
     }

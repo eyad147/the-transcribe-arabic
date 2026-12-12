@@ -170,8 +170,12 @@ export type AuthSessionRequest = z.infer<typeof authSessionSchema>;
  * - `outline`: Pass 1, headings and logical segment plan only.
  * - `section`: Pass 2, clean one transcript slice against the full outline.
  * - `appendices`: glossary + textual review list after all slices are merged.
+ *
+ * Generic Send-to-AI mode uses one more:
+ * - `raw`: the user message is the supplied text verbatim, with no added
+ *   instructions; the Settings system prompt is the sole instruction.
  */
-export const CLEAN_PHASES = ['outline', 'section', 'appendices'] as const;
+export const CLEAN_PHASES = ['outline', 'section', 'appendices', 'raw'] as const;
 export type CleanPhase = (typeof CLEAN_PHASES)[number];
 
 export const cleanRequestSchema = z.object({

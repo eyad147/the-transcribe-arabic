@@ -1,4 +1,5 @@
 import {
+  DEFAULT_AI_SYSTEM_PROMPT,
   MAX_CLEAN_OUTLINE_CHARS,
   MAX_CLEAN_TEXT_CHARS,
   MIN_CLEAN_TEXT_CHARS,
@@ -18,7 +19,8 @@ export interface CleanupOptions extends SectionOptions {
   /**
    * The exact system prompt sent to the AI as the sole system instruction
    * (trimmed); required by the shared schema — callers must supply the Settings
-   * prompt (see DEFAULT_AI_SYSTEM_PROMPT).
+   * prompt. The built-in DEFAULT_AI_SYSTEM_PROMPT runs the lecture pipeline;
+   * any custom prompt uses generic Send-to-AI mode (raw calls only).
    */
   cleanPrompt?: string;
   signal?: AbortSignal;
@@ -154,8 +156,89 @@ function combineAppendices(parts: string[]): string {
   return normalized.join('\n\n');
 }
 
+/**
+ * Detects an appendices response that echoes the cleaned body instead of
+ * returning only the glossary/review sections. Appending such an echo would
+ * duplicate the whole transcript in the saved clean text.
+ */
+function looksLikeEcho(candidate: string, body: string): boolean {
+  const normalize = (value: string): string => value.replace(/\s+/gu, ' ').trim();
+  const head = normalize(candidate).slice(0, 300);
+  return head.length >= 100 && normalize(body).includes(head);
+}
+
 function ensureNotAborted(signal?: AbortSignal): void {
   if (signal?.aborted) throw new Error('Clean-up was cancelled.');
+}
+
+/**
+ * Generic Send-to-AI mode for custom Settings prompts: the system prompt is
+ * the only instruction, so the user message is the text only (`raw` phase, no
+ * outline/section/appendices routing). Texts within one request are sent in a
+ * single call; longer texts are mapped per section and reduced once, so an
+ * instruction like "send me 3 points only" applies to the whole transcript.
+ */
+async function cleanupGeneric(
+  client: CleanupClient,
+  trimmed: string,
+  sections: ReturnType<typeof splitIntoSections>,
+  cleanPrompt: string,
+  options: CleanupOptions,
+): Promise<CleanupResult> {
+  if (trimmed.length <= MAX_CLEAN_TEXT_CHARS) {
+    ensureNotAborted(options.signal);
+    const response = await client.clean({ text: trimmed, phase: 'raw', cleanPrompt });
+    options.onProgress?.(sections.length, sections.length);
+    return {
+      text: response.text,
+      model: response.model || 'none',
+      sectionCount: sections.length,
+      truncated: response.meta.truncated,
+      outline: '',
+    };
+  }
+
+  const outputs: string[] = [];
+  let model = '';
+  let truncated = false;
+  for (const [position, section] of sections.entries()) {
+    ensureNotAborted(options.signal);
+    if (section.text.length < MIN_CLEAN_TEXT_CHARS) {
+      outputs.push(section.text);
+      options.onProgress?.(position + 1, sections.length);
+      continue;
+    }
+    const response = await client.clean({ text: section.text, phase: 'raw', cleanPrompt });
+    outputs.push(response.text);
+    model = response.model || model;
+    truncated = truncated || response.meta.truncated;
+    options.onProgress?.(position + 1, sections.length);
+  }
+
+  const combined = outputs.join('\n\n');
+  if (
+    outputs.length > 1 &&
+    combined.length <= MAX_CLEAN_TEXT_CHARS &&
+    combined.trim().length >= MIN_CLEAN_TEXT_CHARS
+  ) {
+    ensureNotAborted(options.signal);
+    const reduced = await client.clean({ text: combined, phase: 'raw', cleanPrompt });
+    return {
+      text: reduced.text,
+      model: reduced.model || model || 'none',
+      sectionCount: sections.length,
+      truncated: truncated || reduced.meta.truncated,
+      outline: '',
+    };
+  }
+
+  return {
+    text: combined,
+    model: model || 'none',
+    sectionCount: sections.length,
+    truncated,
+    outline: '',
+  };
 }
 
 /**
@@ -202,6 +285,13 @@ export async function cleanupTranscript(
   const cleanPrompt = options.cleanPrompt?.trim();
   if (!cleanPrompt) {
     throw new Error('Set a system prompt in Settings before sending to AI.');
+  }
+
+  // Only the built-in default prompt uses the lecture pipeline below. Any
+  // custom Settings prompt is a generic Send-to-AI instruction and must not be
+  // overridden by outline/section/appendices phase routing.
+  if (cleanPrompt !== DEFAULT_AI_SYSTEM_PROMPT) {
+    return cleanupGeneric(client, trimmed, sections, cleanPrompt, options);
   }
 
   const batchChars = Math.min(options.batchChars ?? MAX_CLEAN_TEXT_CHARS, MAX_CLEAN_TEXT_CHARS);
@@ -280,7 +370,9 @@ export async function cleanupTranscript(
       model = response.model || model;
       truncated = truncated || response.meta.truncated;
     }
-    appendices = combineAppendices(parts);
+    const combinedAppendices = combineAppendices(parts);
+    // Never append an appendices response that merely echoes the cleaned body.
+    appendices = looksLikeEcho(combinedAppendices, merged) ? '' : combinedAppendices;
   }
 
   return {
