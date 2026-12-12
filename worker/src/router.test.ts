@@ -482,7 +482,11 @@ describe('clean-up route', () => {
     const env: Env = { ...ENV, GEMINI_API_KEY: undefined };
     const token = await login(env);
     const response = await handleRequest(
-      jsonRequest('/api/clean', { text: 'a'.repeat(40) }, { authorization: `Bearer ${token}` }),
+      jsonRequest(
+        '/api/clean',
+        { text: 'a'.repeat(40), cleanPrompt: 'تعليمات تجريبية' },
+        { authorization: `Bearer ${token}` },
+      ),
       env,
     );
     expect(response.status).toBe(503);
@@ -492,14 +496,20 @@ describe('clean-up route', () => {
   it('validates payloads', async () => {
     const token = await login();
     const response = await handleRequest(
-      jsonRequest('/api/clean', { text: 'too short' }, { authorization: `Bearer ${token}` }),
+      jsonRequest(
+        '/api/clean',
+        { text: 'too short', cleanPrompt: 'تعليمات تجريبية' },
+        { authorization: `Bearer ${token}` },
+      ),
       ENV,
     );
     expect(response.status).toBe(400);
+    expect(((await response.json()) as ApiErrorResponse).error.code).toBe('invalid_request');
   });
 
-  it('sends fixed instructions and the two-pass context', async () => {
+  it('sends the client prompt verbatim and the two-pass context', async () => {
     const token = await login();
+    const cleanPrompt = '  تعليمات تجريبية للنظام: لا تلخّص.  ';
     let sent: { url: string; body: unknown; apiKey: unknown } | null = null;
     const fetchImpl = vi.fn(async (url: string | URL | Request, init?: RequestInit) => {
       sent = {
@@ -525,6 +535,7 @@ describe('clean-up route', () => {
           outline: '## المخطط العام',
           sectionIndex: 1,
           sectionCount: 2,
+          cleanPrompt,
         },
         { authorization: `Bearer ${token}` },
       ),
@@ -546,9 +557,13 @@ describe('clean-up route', () => {
     };
     expect(request.url).toContain('gemini-3.5-flash-lite:generateContent');
     expect(request.apiKey).toBe('test-gemini-key');
-    expect(request.body.systemInstruction.parts[0]?.text).toContain('أنت محرر متخصص');
-    expect(request.body.systemInstruction.parts[0]?.text).toContain('## قائمة المراجعة النصية');
-    expect(request.body.systemInstruction.parts[0]?.text).toContain('Pass 1');
+    expect(request.body.systemInstruction.parts[0]?.text).toBe(cleanPrompt.trim());
+    expect(request.body.systemInstruction.parts[0]?.text).not.toContain(
+      'Additional user-specific preferences',
+    );
+    expect(request.body.systemInstruction.parts[0]?.text).not.toContain(
+      'Final server-enforced constraints',
+    );
     const prompt = request.body.contents[0]?.parts[0]?.text ?? '';
     expect(prompt).toContain('تلميح اللهجة');
     expect(prompt).toContain('## المخطط العام');
@@ -558,11 +573,15 @@ describe('clean-up route', () => {
 
   it('uses phase-specific prompts for Pass 1 and the appendices', async () => {
     const token = await login();
+    const cleanPrompt = 'تعليمات تجريبية للنظام';
     const prompts: string[] = [];
+    const systemPrompts: string[] = [];
     const fetchImpl = vi.fn(async (_url: string | URL | Request, init?: RequestInit) => {
       const body = JSON.parse(String(init?.body)) as {
+        systemInstruction: { parts: Array<{ text: string }> };
         contents: Array<{ parts: Array<{ text: string }> }>;
       };
+      systemPrompts.push(body.systemInstruction.parts[0]?.text ?? '');
       prompts.push(body.contents[0]?.parts[0]?.text ?? '');
       return new Response(
         JSON.stringify({
@@ -576,7 +595,7 @@ describe('clean-up route', () => {
       const response = await handleRequest(
         jsonRequest(
           '/api/clean',
-          { text: 'نص التفريغ '.repeat(10), phase },
+          { text: 'نص التفريغ '.repeat(10), phase, cleanPrompt },
           { authorization: `Bearer ${token}` },
         ),
         ENV,
@@ -590,12 +609,17 @@ describe('clean-up route', () => {
     expect(prompts[1]).toContain('"## المسرد"');
     expect(prompts[1]).toContain('"## قائمة المراجعة النصية"');
     expect(prompts[1]).toContain('النص المحرر الكامل');
+    expect(systemPrompts).toEqual([cleanPrompt, cleanPrompt]);
   });
 
   it('flags truncated output and blocks safety stops', async () => {
     const token = await login();
     const truncated = await handleRequest(
-      jsonRequest('/api/clean', { text: 'ن'.repeat(60) }, { authorization: `Bearer ${token}` }),
+      jsonRequest(
+        '/api/clean',
+        { text: 'ن'.repeat(60), cleanPrompt: 'تعليمات تجريبية' },
+        { authorization: `Bearer ${token}` },
+      ),
       ENV,
       {
         cleanFetchImpl: vi.fn(
@@ -612,7 +636,11 @@ describe('clean-up route', () => {
     expect(((await truncated.json()) as CleanSuccessResponse).meta.truncated).toBe(true);
 
     const blocked = await handleRequest(
-      jsonRequest('/api/clean', { text: 'ن'.repeat(60) }, { authorization: `Bearer ${token}` }),
+      jsonRequest(
+        '/api/clean',
+        { text: 'ن'.repeat(60), cleanPrompt: 'تعليمات تجريبية' },
+        { authorization: `Bearer ${token}` },
+      ),
       ENV,
       {
         cleanFetchImpl: vi.fn(

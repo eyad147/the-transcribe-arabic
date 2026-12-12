@@ -1,4 +1,9 @@
-import type { AudioProfileId, LanguageCode, ProviderId } from '@alt/shared';
+import {
+  DEFAULT_AI_SYSTEM_PROMPT,
+  type AudioProfileId,
+  type LanguageCode,
+  type ProviderId,
+} from '@alt/shared';
 import type { MergeDiagnostic, MergeFlag } from '../merge/merge';
 import type { TimedSegment } from '../export/srt';
 
@@ -120,7 +125,10 @@ export interface AppSettings {
   audioProfile: AudioProfileId;
   language: LanguageCode;
   provider: ProviderId;
-  /** Custom replacement clean-up instructions; server hard rules still win. Blank uses built-in. */
+  /**
+   * The exact system prompt sent to the AI on "Send to AI". Nothing is appended by the
+   * frontend or the Worker. Must be non-empty; blank values fall back to the default.
+   */
   cleanPrompt: string;
   keepSourceCopy: boolean;
   direction: 'auto' | 'rtl' | 'ltr';
@@ -133,7 +141,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   audioProfile: 'mp3-48',
   language: 'ar',
   provider: 'cohere',
-  cleanPrompt: '',
+  cleanPrompt: DEFAULT_AI_SYSTEM_PROMPT,
   keepSourceCopy: true,
   direction: 'auto',
 };

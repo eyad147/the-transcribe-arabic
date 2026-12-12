@@ -1,4 +1,5 @@
 import {
+  DEFAULT_AI_SYSTEM_PROMPT,
   MAX_CHUNK_SECONDS,
   MAX_CLEAN_PROMPT_CHARS,
   MAX_OVERLAP_SECONDS,
@@ -54,9 +55,12 @@ export function mergeSettings(
   if (stored.language === 'ar' || stored.language === 'en') merged.language = stored.language;
   if (stored.provider === 'cohere' || stored.provider === 'groq') merged.provider = stored.provider;
   const cleanPrompt = stored.cleanPrompt;
-  if (typeof cleanPrompt === 'string') {
-    merged.cleanPrompt = cleanPrompt.trim().slice(0, MAX_CLEAN_PROMPT_CHARS);
-  }
+  // A blank/missing prompt is invalid: pre-existing users stored '' when it meant
+  // "use the built-in prompt", so migrate them to the full default system prompt.
+  merged.cleanPrompt =
+    typeof cleanPrompt === 'string' && cleanPrompt.trim()
+      ? cleanPrompt.trim().slice(0, MAX_CLEAN_PROMPT_CHARS)
+      : DEFAULT_AI_SYSTEM_PROMPT;
   if (typeof stored.keepSourceCopy === 'boolean') merged.keepSourceCopy = stored.keepSourceCopy;
   if (stored.direction === 'auto' || stored.direction === 'rtl' || stored.direction === 'ltr') {
     merged.direction = stored.direction;

@@ -39,9 +39,19 @@ test.describe('mocked transcription and export', () => {
   test('runs a mocked transcription job to completion and exports TXT and DOCX', async ({
     page,
   }) => {
-    const state = await installApiMocks(page);
+    const state = await installApiMocks(page, { cleanupConfigured: true });
 
     await signIn(page);
+
+    // A distinctive custom prompt proves generic Send-to-AI mode (single raw call, no phases).
+    const syntheticPrompt = 'نص تجريبي مميز للاختبار الآلي فقط.';
+    await page.getByRole('link', { name: 'Settings' }).click();
+    const promptBox = page.getByRole('textbox', { name: /System prompt for AI/ });
+    await promptBox.fill(syntheticPrompt);
+    await page.getByRole('button', { name: 'Save settings' }).click();
+    await expect(page.getByText(/Settings saved\./)).toBeVisible();
+    await page.getByRole('link', { name: 'Dashboard' }).click();
+    await expect(page.getByRole('heading', { name: /New recording/i })).toBeVisible();
 
     const wav = buildSyntheticWav();
     await page.locator('input[type="file"]').setInputFiles({
@@ -59,6 +69,23 @@ test.describe('mocked transcription and export', () => {
 
     await expect(page.getByText('lecture-01.wav')).toBeVisible();
     await expect(page.getByText(DEFAULT_MOCK_TRANSCRIBE_TEXT)).toBeVisible();
+
+    // Clean tab sends the verbatim text through the Settings system prompt.
+    await page.getByRole('tab', { name: 'Clean' }).click();
+    const sendToAi = page.getByRole('button', { name: 'Send to AI' });
+    await expect(sendToAi).toBeVisible();
+    await sendToAi.click();
+    await expect(page.getByText(/AI transcript saved/)).toBeVisible();
+
+    // A custom prompt uses one generic raw call carrying the trimmed Settings prompt verbatim.
+    expect(state.cleanCalls).toBe(state.cleanBodies.length);
+    expect(state.cleanBodies.length).toBe(1);
+    expect(new Set(state.cleanBodies.map((body) => body.phase))).toEqual(new Set(['raw']));
+    for (const body of state.cleanBodies) {
+      expect(body.cleanPrompt).toBe(syntheticPrompt.trim());
+    }
+
+    await page.getByRole('tab', { name: 'Verbatim' }).click();
 
     expect(state.transcribeCalls.length).toBeGreaterThanOrEqual(1);
     expect(state.transcribeCalls[0]?.provider).toBe('cohere');

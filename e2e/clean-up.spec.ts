@@ -80,7 +80,7 @@ test('clean-up provider_unavailable is rendered as clear guidance, not a raw cod
   await expect(page.getByText(DEFAULT_MOCK_TRANSCRIBE_TEXT)).toBeVisible();
 
   await page.getByRole('tab', { name: 'Clean', exact: true }).click();
-  await page.getByRole('button', { name: 'Clean with Gemini' }).click();
+  await page.getByRole('button', { name: 'Send to AI' }).click();
 
   await expect(page.getByText(/The clean-up provider is unavailable right now\./)).toBeVisible();
   await expect(page.getByText(/Request id: req_clean_unavailable/)).toBeVisible();

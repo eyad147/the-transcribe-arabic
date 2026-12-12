@@ -1,6 +1,11 @@
 import { describe, expect, it, vi } from 'vitest';
-import type { CleanRequest } from '@alt/shared';
+import { DEFAULT_AI_SYSTEM_PROMPT, type CleanRequest } from '@alt/shared';
 import { cleanupTranscript, type CleanupClient } from './cleanup';
+
+/** The built-in default prompt selects the legacy three-pass lecture pipeline. */
+const TEST_PROMPT = DEFAULT_AI_SYSTEM_PROMPT;
+/** Any custom prompt selects generic Send-to-AI mode (raw calls only). */
+const CUSTOM_PROMPT = 'تعليمات اختبار: أرسل ثلاث نقاط فقط من النص.';
 
 const OUTLINE = '## المقدمة\n## المسألة الأولى\n## المسألة الثانية';
 const APPENDICES =
@@ -33,18 +38,89 @@ function client(
 }
 
 describe('Arabic lecture clean-up pipeline', () => {
-  it('sends custom replacement instructions to outline, section, and appendices passes', async () => {
+  it('sends the trimmed default prompt to outline, section, and appendices passes', async () => {
     const seen: CleanRequest[] = [];
-    const custom = 'استخدم عبارة «مسألة» ولا تستخدم العبارة «مطلب»؛ حافظ على الأسلوب.';
     await cleanupTranscript(client(undefined, seen), text(100), {
       targetWords: 50,
-      cleanPrompt: `  ${custom}  `,
+      cleanPrompt: `  ${TEST_PROMPT}  `,
     });
     expect(seen.length).toBeGreaterThan(0);
     expect(seen.some((request) => request.phase === 'outline')).toBe(true);
     expect(seen.some((request) => request.phase === 'section')).toBe(true);
     expect(seen.some((request) => request.phase === 'appendices')).toBe(true);
-    expect(seen.every((request) => request.cleanPrompt === custom)).toBe(true);
+    expect(seen.every((request) => request.cleanPrompt === TEST_PROMPT)).toBe(true);
+  });
+
+  it('custom prompt sends one generic raw call with the whole text and no phase routing', async () => {
+    const seen: CleanRequest[] = [];
+    const source = text(4200);
+    const result = await cleanupTranscript(client(undefined, seen), source, {
+      targetWords: 2000,
+      cleanPrompt: `  ${CUSTOM_PROMPT}  `,
+    });
+
+    expect(seen).toHaveLength(1);
+    expect(seen[0]?.phase).toBe('raw');
+    expect(seen[0]?.cleanPrompt).toBe(CUSTOM_PROMPT);
+    expect(seen[0]?.text).toBe(source.trim());
+    expect(seen[0]?.outline).toBeUndefined();
+    expect(seen[0]?.sectionIndex).toBeUndefined();
+    expect(result.text).toBe(`${source}.`);
+    expect(result.outline).toBe('');
+    expect(result.sectionCount).toBe(3);
+  });
+
+  it('custom prompt maps sections and reduces once when the text exceeds one request', async () => {
+    const seen: CleanRequest[] = [];
+    const fake: CleanupClient = {
+      clean: vi.fn(async (request) => {
+        seen.push(request);
+        return {
+          text: `OUT(${request.text.length})`,
+          model: 'gemini-3.5-flash-lite',
+          meta: { truncated: false },
+        };
+      }),
+    };
+    const source = text(30000);
+    expect(source.trim().length).toBeGreaterThan(200_000);
+
+    const result = await cleanupTranscript(fake, source, {
+      targetWords: 20000,
+      cleanPrompt: CUSTOM_PROMPT,
+    });
+
+    expect(seen.length).toBeGreaterThanOrEqual(3);
+    expect(seen.every((request) => request.phase === 'raw')).toBe(true);
+    expect(seen.every((request) => request.cleanPrompt === CUSTOM_PROMPT)).toBe(true);
+    const mapOutputs = seen
+      .slice(0, -1)
+      .map((request) => `OUT(${request.text.length})`)
+      .join('\n\n');
+    expect(seen[seen.length - 1]?.text).toBe(mapOutputs);
+    expect(result.text).toBe(`OUT(${mapOutputs.length})`);
+  });
+
+  it('drops an appendices response that echoes the cleaned body', async () => {
+    const fake: CleanupClient = {
+      clean: async (request) => {
+        if (request.phase === 'outline') {
+          return { text: OUTLINE, model: 'm', meta: { truncated: false } };
+        }
+        if (request.phase === 'appendices') {
+          return { text: request.text, model: 'm', meta: { truncated: false } };
+        }
+        return { text: `${request.text}.`, model: 'm', meta: { truncated: false } };
+      },
+    };
+
+    const result = await cleanupTranscript(fake, text(100), {
+      targetWords: 50,
+      cleanPrompt: TEST_PROMPT,
+    });
+
+    expect(result.text).not.toContain('\n\n---\n\n');
+    expect(result.text.split('كلمة42')).toHaveLength(2);
   });
 
   it('runs outline, section, then appendix passes and never resends context', async () => {
@@ -53,6 +129,7 @@ describe('Arabic lecture clean-up pipeline', () => {
     const original = source;
     const result = await cleanupTranscript(client(undefined, seen), source, {
       targetWords: 2000,
+      cleanPrompt: TEST_PROMPT,
     });
 
     expect(result.sectionCount).toBe(3);
@@ -84,6 +161,7 @@ describe('Arabic lecture clean-up pipeline', () => {
     const progress: number[] = [];
     const result = await cleanupTranscript(client(), text(4200), {
       targetWords: 2000,
+      cleanPrompt: TEST_PROMPT,
       onProgress: (completed) => progress.push(completed),
     });
     expect(progress).toEqual([1, 2, 3]);
@@ -98,7 +176,10 @@ describe('Arabic lecture clean-up pipeline', () => {
         meta: { truncated: true },
       }),
     };
-    expect((await cleanupTranscript(fake, text(100), { targetWords: 50 })).truncated).toBe(true);
+    expect(
+      (await cleanupTranscript(fake, text(100), { targetWords: 50, cleanPrompt: TEST_PROMPT }))
+        .truncated,
+    ).toBe(true);
   });
 
   it('batches long outlines and appendices under the request limit', async () => {
@@ -106,6 +187,7 @@ describe('Arabic lecture clean-up pipeline', () => {
     const result = await cleanupTranscript(client(undefined, seen), text(4500), {
       targetWords: 500,
       batchChars: 1200,
+      cleanPrompt: TEST_PROMPT,
     });
     expect(seen.filter((request) => request.phase === 'outline').length).toBeGreaterThan(1);
     expect(seen.filter((request) => request.phase === 'appendices').length).toBeGreaterThan(1);
@@ -119,7 +201,9 @@ describe('Arabic lecture clean-up pipeline', () => {
         throw new Error('provider down');
       },
     };
-    await expect(cleanupTranscript(fake, text(100))).rejects.toThrow('provider down');
+    await expect(cleanupTranscript(fake, text(100), { cleanPrompt: TEST_PROMPT })).rejects.toThrow(
+      'provider down',
+    );
   });
 
   it('returns an empty result for blank text', async () => {
@@ -135,6 +219,20 @@ describe('Arabic lecture clean-up pipeline', () => {
     expect(result.text).toBe('نص قصير');
     expect(result.model).toBe('none');
     expect(fake.clean).not.toHaveBeenCalled();
+  });
+
+  it('rejects a missing or blank system prompt before any provider call', async () => {
+    const missing = client();
+    await expect(cleanupTranscript(missing, text(100))).rejects.toThrow(
+      'Set a system prompt in Settings before sending to AI.',
+    );
+    expect(missing.clean).not.toHaveBeenCalled();
+
+    const blank = client();
+    await expect(cleanupTranscript(blank, text(100), { cleanPrompt: '   \n\t ' })).rejects.toThrow(
+      'Set a system prompt in Settings before sending to AI.',
+    );
+    expect(blank.clean).not.toHaveBeenCalled();
   });
 
   it('stops when the signal is aborted before Pass 1', async () => {
@@ -160,7 +258,11 @@ describe('Arabic lecture clean-up pipeline', () => {
       },
     };
     await expect(
-      cleanupTranscript(fake, text(4500), { signal: controller.signal, targetWords: 2000 }),
+      cleanupTranscript(fake, text(4500), {
+        signal: controller.signal,
+        targetWords: 2000,
+        cleanPrompt: TEST_PROMPT,
+      }),
     ).rejects.toThrow('cancelled');
     expect(calls).toBeGreaterThan(1);
   });
