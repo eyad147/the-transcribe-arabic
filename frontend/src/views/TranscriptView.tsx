@@ -9,6 +9,7 @@ import type {
   TranscriptionJob,
 } from '../lib/jobs/types';
 import { cleanupTranscript } from '../lib/text/cleanup';
+import { formatCleanError } from '../lib/text/cleanupErrors';
 import { buildTxt, exportFileName } from '../lib/export/txt';
 import { buildDocxBlob, type Direction } from '../lib/export/docx';
 import { printPdf } from '../lib/export/pdf';
@@ -195,7 +196,15 @@ export function TranscriptView({
   const runCleanup = async () => {
     if (!transcript || cleaning) return;
     if (!cleanupConfigured) {
-      setError('Text clean-up is not configured on the Worker (GEMINI_API_KEY is missing).');
+      if (capabilities === null) {
+        setError(
+          'Clean-up provider status could not be loaded. Check Worker connection, sign in again, and retry.',
+        );
+      } else {
+        setError(
+          'Clean-up provider is not configured. Set GEMINI_API_KEY on the Worker, redeploy, then reconnect.',
+        );
+      }
       return;
     }
     if (!settings.cleanPrompt?.trim()) {
@@ -237,7 +246,7 @@ export function TranscriptView({
       await load();
       setTab('clean');
     } catch (caught) {
-      setError(caught instanceof Error ? caught.message : 'Sending to AI failed.');
+      setError(formatCleanError(caught, 'Sending to AI failed.'));
     } finally {
       setCleaning(false);
       setCleanProgress(null);
@@ -653,7 +662,11 @@ export function TranscriptView({
               </span>
             ) : null}
             {!cleanupConfigured ? (
-              <span className="muted small">Requires GEMINI_API_KEY on the Worker.</span>
+              <span className="muted small">
+                {capabilities === null
+                  ? 'Check Worker capabilities and connection.'
+                  : 'Requires GEMINI_API_KEY on the Worker.'}
+              </span>
             ) : null}
           </div>
         ) : null}
