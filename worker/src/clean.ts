@@ -15,7 +15,7 @@ import { parseRetryAfter } from './providers';
  * value is deployment configuration (`GEMINI_MODEL`) with this as the fallback.
  * Verified against ai.google.dev/gemini-api/docs/models on 2026-12-05.
  */
-export const DEFAULT_GEMINI_MODEL = 'gemini-3.5-flash-lite';
+export const DEFAULT_GEMINI_MODEL = 'gemini-3.6-flash';
 const DEFAULT_GEMINI_BASE = 'https://generativelanguage.googleapis.com';
 
 export interface CleanDeps {
@@ -181,7 +181,7 @@ export async function handleClean(
   const controller = new AbortController();
   const timeout = setTimeout(
     () => controller.abort(new Error('timeout')),
-    deps.timeoutMs ?? 120_000,
+    deps.timeoutMs ?? 600_000,
   );
   const signal =
     typeof AbortSignal.any === 'function'
@@ -204,7 +204,7 @@ export async function handleClean(
       generationConfig: {
         temperature: 0.15,
         topP: 0.9,
-        maxOutputTokens: 16_384,
+        maxOutputTokens: 65_536,
       },
     });
     let attempt = 1;

@@ -42,6 +42,14 @@ const GLOSSARY_HEADING = '## المسرد';
 const REVIEW_HEADING = '## قائمة المراجعة النصية';
 
 /**
+ * Generic Send-to-AI section size in words. Live tests showed the provider
+ * compresses a 2,000-word section to ~35% but a 500-word section to ~57-66%
+ * (manually edited gold lectures retain ~50%), so custom prompts re-split at
+ * this size regardless of the caller's `targetWords`.
+ */
+const GENERIC_SECTION_WORDS = 500;
+
+/**
  * Chunks an arbitrary string without dropping punctuation. It prefers a
  * sentence/paragraph boundary in the last part of the window, then whitespace.
  */
@@ -279,7 +287,11 @@ export async function cleanupTranscript(
   // custom Settings prompt is a generic Send-to-AI instruction and must not be
   // overridden by outline/section/appendices phase routing.
   if (cleanPrompt !== DEFAULT_AI_SYSTEM_PROMPT) {
-    return cleanupGeneric(client, trimmed, sections, cleanPrompt, options);
+    const genericSections = splitIntoSections(trimmed, {
+      ...options,
+      targetWords: GENERIC_SECTION_WORDS,
+    });
+    return cleanupGeneric(client, trimmed, genericSections, cleanPrompt, options);
   }
 
   const batchChars = Math.min(options.batchChars ?? MAX_CLEAN_TEXT_CHARS, MAX_CLEAN_TEXT_CHARS);

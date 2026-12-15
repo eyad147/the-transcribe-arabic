@@ -53,7 +53,7 @@ describe('Arabic lecture clean-up pipeline', () => {
 
   it('custom prompt sends one generic raw call with the whole text and no phase routing', async () => {
     const seen: CleanRequest[] = [];
-    const source = text(1500);
+    const source = text(400);
     const result = await cleanupTranscript(client(undefined, seen), source, {
       targetWords: 2000,
       cleanPrompt: `  ${CUSTOM_PROMPT}  `,
@@ -86,7 +86,6 @@ describe('Arabic lecture clean-up pipeline', () => {
     expect(source.trim().length).toBeGreaterThan(200_000);
 
     const result = await cleanupTranscript(fake, source, {
-      targetWords: 20000,
       cleanPrompt: CUSTOM_PROMPT,
     });
 
@@ -104,13 +103,12 @@ describe('Arabic lecture clean-up pipeline', () => {
     expect(source.trim().length).toBeLessThan(200_000);
 
     const result = await cleanupTranscript(client(undefined, seen), source, {
-      targetWords: 2000,
       cleanPrompt: CUSTOM_PROMPT,
     });
 
-    expect(seen).toHaveLength(3);
+    expect(seen.length).toBeGreaterThanOrEqual(8);
     expect(seen.every((request) => request.phase === 'raw')).toBe(true);
-    expect(result.sectionCount).toBe(3);
+    expect(result.sectionCount).toBe(seen.length);
     expect(result.text).toBe(seen.map((request) => `${request.text.trim()}.`).join('\n\n'));
   });
 
