@@ -206,6 +206,74 @@ describe('Arabic lecture clean-up pipeline', () => {
     expect(result.text.split('## قائمة المراجعة النصية')).toHaveLength(2);
   });
 
+  it('retries a transient section failure instead of aborting the whole clean-up', async () => {
+    // gemini-3.8-flash demand spikes surface as 503 provider_unavailable; a
+    // section that fails transiently must be retried, not kill the run.
+    let calls = 0;
+    const flaky: CleanupClient = {
+      clean: vi.fn(async (request) => {
+        calls += 1;
+        if (calls <= 2) {
+          throw Object.assign(new Error('high demand'), {
+            status: 503,
+            code: 'provider_unavailable',
+          });
+        }
+        return { text: `${request.text}.`, model: 'gemini-3.8-flash', meta: { truncated: false } };
+      }),
+    };
+    const result = await cleanupTranscript(flaky, text(400), {
+      cleanPrompt: CUSTOM_PROMPT,
+      retryDelaysMs: [0, 0, 0],
+    });
+    expect(calls).toBe(3);
+    expect(result.text).toBe(`${text(400)}.`);
+    expect(result.model).toBe('gemini-3.8-flash');
+  });
+
+  it('does not retry non-transient provider errors', async () => {
+    let calls = 0;
+    const badRequest: CleanupClient = {
+      clean: vi.fn(async () => {
+        calls += 1;
+        throw Object.assign(new Error('invalid request'), {
+          status: 400,
+          code: 'invalid_request',
+        });
+      }),
+    };
+    await expect(
+      cleanupTranscript(badRequest, text(400), {
+        cleanPrompt: CUSTOM_PROMPT,
+        retryDelaysMs: [0, 0, 0],
+      }),
+    ).rejects.toThrow('invalid request');
+    expect(calls).toBe(1);
+  });
+
+  it('stops retrying when the caller cancels during backoff', async () => {
+    const controller = new AbortController();
+    let calls = 0;
+    const flaky: CleanupClient = {
+      clean: vi.fn(async () => {
+        calls += 1;
+        controller.abort();
+        throw Object.assign(new Error('high demand'), {
+          status: 503,
+          code: 'provider_unavailable',
+        });
+      }),
+    };
+    await expect(
+      cleanupTranscript(flaky, text(400), {
+        cleanPrompt: CUSTOM_PROMPT,
+        signal: controller.signal,
+        retryDelaysMs: [60_000],
+      }),
+    ).rejects.toThrow('cancelled');
+    expect(calls).toBe(1);
+  });
+
   it('propagates provider errors without losing the original', async () => {
     const fake: CleanupClient = {
       clean: async () => {

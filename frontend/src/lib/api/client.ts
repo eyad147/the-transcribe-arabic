@@ -64,7 +64,13 @@ const TIMEOUTS = {
   session: 15_000,
   capabilities: 15_000,
   transcribe: 10 * 60 * 1000,
-  clean: 10 * 60 * 1000,
+  // Clean-up uses gemini-3.8-flash by default, which needs ~100-210s per
+  // 500-word section (vs ~3s for gemini-3.5-flash-lite) and occasionally far
+  // longer under demand. This MUST exceed the Worker's total upstream budget
+  // (900s in worker/src/clean.ts, retries included) with headroom: if the
+  // browser aborts first, the Worker loses its client and the call is wasted;
+  // if the Worker times out first, the browser gets a clean, retryable 504.
+  clean: 20 * 60 * 1000,
 } as const;
 
 export function normalizeBaseUrl(value: string): string {

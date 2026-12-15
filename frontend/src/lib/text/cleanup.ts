@@ -27,6 +27,13 @@ export interface CleanupOptions extends SectionOptions {
   onProgress?: (completedSections: number, totalSections: number) => void;
   /** Maximum characters sent in one outline or appendix request. */
   batchChars?: number;
+  /**
+   * Backoff delays (ms) between retries of a transiently failed provider
+   * call; the number of entries caps the retries. Defaults to a patient
+   * schedule sized for slow models (gemini-3.8-flash demand spikes can last
+   * over a minute). Tests pass zeroes.
+   */
+  retryDelaysMs?: readonly number[];
 }
 
 export interface CleanupResult {
@@ -180,6 +187,70 @@ function ensureNotAborted(signal?: AbortSignal): void {
 }
 
 /**
+ * Provider-call failures worth retrying for a slow model: the Worker already
+ * retries upstream a few times within seconds, which is not enough patience
+ * for gemini-3.8-flash demand spikes (observed to last over a minute). One
+ * failed section must not abort a long clean-up and discard every section
+ * completed so far, so cleanup retries transient failures with backoff.
+ * Duck-typed on the ApiError shape (status/code) so this module stays
+ * independent of the API client; plain Errors and non-transient 4xx
+ * (invalid request, unauthorized, blocked, ...) propagate immediately.
+ */
+const TRANSIENT_CLEAN_CODES: ReadonlySet<string> = new Set([
+  'provider_timeout',
+  'provider_network_error',
+  'provider_rate_limited',
+  'provider_unavailable',
+  'server_error',
+]);
+
+/** Default backoff between retries of one provider call (3 retries). */
+const CLEAN_RETRY_DELAYS_MS: readonly number[] = [5_000, 20_000, 60_000];
+
+function isTransientCleanError(error: unknown): boolean {
+  if (!error || typeof error !== 'object') return false;
+  const { code, status } = error as { code?: unknown; status?: unknown };
+  if (typeof code === 'string' && TRANSIENT_CLEAN_CODES.has(code)) return true;
+  return typeof status === 'number' && (status === 0 || status === 408 || status === 429 || status >= 500);
+}
+
+function delayMilliseconds(milliseconds: number, signal?: AbortSignal): Promise<void> {
+  return new Promise((resolve) => {
+    if (milliseconds <= 0 || signal?.aborted) {
+      resolve();
+      return;
+    }
+    const timer = setTimeout(() => {
+      signal?.removeEventListener('abort', onAbort);
+      resolve();
+    }, milliseconds);
+    const onAbort = (): void => {
+      clearTimeout(timer);
+      resolve();
+    };
+    signal?.addEventListener('abort', onAbort, { once: true });
+  });
+}
+
+async function callClean(
+  client: CleanupClient,
+  request: CleanRequest,
+  options: CleanupOptions,
+): Promise<{ text: string; model: string; meta: { truncated: boolean } }> {
+  const delays = options.retryDelaysMs ?? CLEAN_RETRY_DELAYS_MS;
+  for (let attempt = 0; ; attempt += 1) {
+    ensureNotAborted(options.signal);
+    try {
+      return await client.clean(request);
+    } catch (error) {
+      const delay = delays[attempt];
+      if (delay === undefined || !isTransientCleanError(error)) throw error;
+      await delayMilliseconds(delay, options.signal);
+    }
+  }
+}
+
+/**
  * Generic Send-to-AI mode for custom Settings prompts: the system prompt is
  * the only instruction, so the user message is the text only (`raw` phase, no
  * outline/section/appendices routing). A text that fits one section is sent
@@ -200,7 +271,7 @@ async function cleanupGeneric(
 ): Promise<CleanupResult> {
   if (sections.length <= 1) {
     ensureNotAborted(options.signal);
-    const response = await client.clean({ text: trimmed, phase: 'raw', cleanPrompt });
+    const response = await callClean(client, { text: trimmed, phase: 'raw', cleanPrompt }, options);
     options.onProgress?.(sections.length, sections.length);
     return {
       text: response.text,
@@ -221,7 +292,11 @@ async function cleanupGeneric(
       options.onProgress?.(position + 1, sections.length);
       continue;
     }
-    const response = await client.clean({ text: section.text, phase: 'raw', cleanPrompt });
+    const response = await callClean(
+      client,
+      { text: section.text, phase: 'raw', cleanPrompt },
+      options,
+    );
     outputs.push(response.text);
     model = response.model || model;
     truncated = truncated || response.meta.truncated;
@@ -309,12 +384,16 @@ export async function cleanupTranscript(
   for (const batch of outlineBatches) {
     ensureNotAborted(options.signal);
     if (batch.length < MIN_CLEAN_TEXT_CHARS) continue;
-    const response = await client.clean({
-      text: batch,
-      phase: 'outline',
-      ...(options.dialect ? { dialect: options.dialect } : {}),
-      cleanPrompt,
-    });
+    const response = await callClean(
+      client,
+      {
+        text: batch,
+        phase: 'outline',
+        ...(options.dialect ? { dialect: options.dialect } : {}),
+        cleanPrompt,
+      },
+      options,
+    );
     if (response.text.trim()) outlineParts.push(response.text);
     model = response.model || model;
     truncated = truncated || response.meta.truncated;
@@ -330,15 +409,19 @@ export async function cleanupTranscript(
       options.onProgress?.(position + 1, sections.length);
       continue;
     }
-    const response = await client.clean({
-      text: section.text,
-      phase: 'section',
-      ...(outline ? { outline } : {}),
-      ...(options.dialect ? { dialect: options.dialect } : {}),
-      cleanPrompt,
-      sectionIndex: position + 1,
-      sectionCount: sections.length,
-    });
+    const response = await callClean(
+      client,
+      {
+        text: section.text,
+        phase: 'section',
+        ...(outline ? { outline } : {}),
+        ...(options.dialect ? { dialect: options.dialect } : {}),
+        cleanPrompt,
+        sectionIndex: position + 1,
+        sectionCount: sections.length,
+      },
+      options,
+    );
     cleaned.push(response.text);
     model = response.model || model;
     truncated = truncated || response.meta.truncated;
@@ -359,13 +442,17 @@ export async function cleanupTranscript(
     for (const batch of appendixBatches) {
       ensureNotAborted(options.signal);
       if (batch.length < MIN_CLEAN_TEXT_CHARS) continue;
-      const response = await client.clean({
-        text: batch,
-        phase: 'appendices',
-        ...(outline ? { outline } : {}),
-        ...(options.dialect ? { dialect: options.dialect } : {}),
-        cleanPrompt,
-      });
+      const response = await callClean(
+        client,
+        {
+          text: batch,
+          phase: 'appendices',
+          ...(outline ? { outline } : {}),
+          ...(options.dialect ? { dialect: options.dialect } : {}),
+          cleanPrompt,
+        },
+        options,
+      );
       if (response.text.trim()) parts.push(response.text);
       model = response.model || model;
       truncated = truncated || response.meta.truncated;
