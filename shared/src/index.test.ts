@@ -125,8 +125,8 @@ describe('request schemas', () => {
       }),
     ).toBe(true);
     expect(accepts({ text, cleanPrompt, phase: 'raw' })).toBe(true);
-    expect(accepts({ text, cleanPrompt: 'x'.repeat(12_000) })).toBe(true);
-    expect(accepts({ text, cleanPrompt: 'x'.repeat(12_001) })).toBe(false);
+    expect(accepts({ text, cleanPrompt: 'x'.repeat(MAX_CLEAN_PROMPT_CHARS) })).toBe(true);
+    expect(accepts({ text, cleanPrompt: 'x'.repeat(MAX_CLEAN_PROMPT_CHARS + 1) })).toBe(false);
     expect(accepts({ text, phase: 'unknown', cleanPrompt })).toBe(false);
     expect(accepts({ text, outline: 'x'.repeat(40_001), cleanPrompt })).toBe(false);
     expect(accepts({ text, sectionIndex: 0, cleanPrompt })).toBe(false);

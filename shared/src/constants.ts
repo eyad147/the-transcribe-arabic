@@ -26,7 +26,7 @@ export const MIN_CLEAN_TEXT_CHARS = 20;
 export const MAX_CLEAN_OUTLINE_CHARS = 40_000;
 
 /** Maximum length of the system prompt sent to the AI by the clean-up route. */
-export const MAX_CLEAN_PROMPT_CHARS = 12_000;
+export const MAX_CLEAN_PROMPT_CHARS = 24_000;
 
 /** Sample rate used by the browser conversion profile. */
 export const TARGET_SAMPLE_RATE = 16_000;

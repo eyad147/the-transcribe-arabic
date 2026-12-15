@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   DEFAULT_AI_SYSTEM_PROMPT,
+  MAX_CLEAN_PROMPT_CHARS,
   MAX_CHUNK_SECONDS,
   MAX_OVERLAP_SECONDS,
   MIN_CHUNK_SECONDS,
@@ -69,7 +70,9 @@ describe('mergeSettings', () => {
     expect(mergeSettings({ cleanPrompt: '  استخدم نثرًا هادئًا.  ' }).cleanPrompt).toBe(
       'استخدم نثرًا هادئًا.',
     );
-    expect(mergeSettings({ cleanPrompt: 'x'.repeat(13_000) }).cleanPrompt).toHaveLength(12_000);
+    expect(
+      mergeSettings({ cleanPrompt: 'x'.repeat(MAX_CLEAN_PROMPT_CHARS + 1000) }).cleanPrompt,
+    ).toHaveLength(MAX_CLEAN_PROMPT_CHARS);
     expect(mergeSettings({ cleanPrompt: '' }).cleanPrompt).toBe(DEFAULT_AI_SYSTEM_PROMPT);
     expect(mergeSettings({ cleanPrompt: '   ' }).cleanPrompt).toBe(DEFAULT_AI_SYSTEM_PROMPT);
     expect(mergeSettings({ cleanPrompt: null }).cleanPrompt).toBe(DEFAULT_AI_SYSTEM_PROMPT);

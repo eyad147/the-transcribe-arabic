@@ -1,6 +1,7 @@
 import {
   ERROR_MESSAGES,
   LIMITS,
+  MAX_CLEAN_PROMPT_CHARS,
   cleanRequestSchema,
   type CleanRequest,
   type CleanSuccessResponse,
@@ -143,7 +144,7 @@ export async function handleClean(
 
   // Bounded JSON body: the schema caps text length, and this caps the raw
   // request before it is parsed so an oversized body is rejected cheaply.
-  const maxBodyBytes = LIMITS.maxCleanTextChars * 4 + 8 * 1024;
+  const maxBodyBytes = LIMITS.maxCleanTextChars * 4 + MAX_CLEAN_PROMPT_CHARS * 4 + 8 * 1024;
   const declared = request.headers.get('content-length');
   if (declared && /^\d+$/.test(declared) && Number(declared) > maxBodyBytes) {
     throw new HttpError(413, 'text_too_large', ERROR_MESSAGES.text_too_large);
