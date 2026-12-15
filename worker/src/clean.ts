@@ -15,7 +15,7 @@ import { parseRetryAfter } from './providers';
  * value is deployment configuration (`GEMINI_MODEL`) with this as the fallback.
  * Verified against ai.google.dev/gemini-api/docs/models on 2026-12-05.
  */
-export const DEFAULT_GEMINI_MODEL = 'gemini-3.6-flash';
+export const DEFAULT_GEMINI_MODEL = 'gemini-4-hydrogen';
 const DEFAULT_GEMINI_BASE = 'https://generativelanguage.googleapis.com';
 
 export interface CleanDeps {
