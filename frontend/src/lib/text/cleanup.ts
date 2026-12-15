@@ -174,9 +174,14 @@ function ensureNotAborted(signal?: AbortSignal): void {
 /**
  * Generic Send-to-AI mode for custom Settings prompts: the system prompt is
  * the only instruction, so the user message is the text only (`raw` phase, no
- * outline/section/appendices routing). Texts within one request are sent in a
- * single call; longer texts are mapped per section and reduced once, so an
- * instruction like "send me 3 points only" applies to the whole transcript.
+ * outline/section/appendices routing). A text that fits one section is sent
+ * in a single call; longer texts are mapped per section and the cleaned
+ * sections are stitched in order. There is deliberately no final reduce
+ * pass: sending the combined cleaned text through the same instruction
+ * again would double-compress long lectures into digests. The prompt
+ * therefore applies per section on long lectures (a global instruction like
+ * "send me 3 points only" applies per section there, and to the whole text
+ * only within a single section).
  */
 async function cleanupGeneric(
   client: CleanupClient,
@@ -185,7 +190,7 @@ async function cleanupGeneric(
   cleanPrompt: string,
   options: CleanupOptions,
 ): Promise<CleanupResult> {
-  if (trimmed.length <= MAX_CLEAN_TEXT_CHARS) {
+  if (sections.length <= 1) {
     ensureNotAborted(options.signal);
     const response = await client.clean({ text: trimmed, phase: 'raw', cleanPrompt });
     options.onProgress?.(sections.length, sections.length);
@@ -215,25 +220,8 @@ async function cleanupGeneric(
     options.onProgress?.(position + 1, sections.length);
   }
 
-  const combined = outputs.join('\n\n');
-  if (
-    outputs.length > 1 &&
-    combined.length <= MAX_CLEAN_TEXT_CHARS &&
-    combined.trim().length >= MIN_CLEAN_TEXT_CHARS
-  ) {
-    ensureNotAborted(options.signal);
-    const reduced = await client.clean({ text: combined, phase: 'raw', cleanPrompt });
-    return {
-      text: reduced.text,
-      model: reduced.model || model || 'none',
-      sectionCount: sections.length,
-      truncated: truncated || reduced.meta.truncated,
-      outline: '',
-    };
-  }
-
   return {
-    text: combined,
+    text: stitchSections(outputs),
     model: model || 'none',
     sectionCount: sections.length,
     truncated,

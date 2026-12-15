@@ -478,6 +478,8 @@ Phase 0 exit criteria: **now met** for the locally actionable scope � provider
 
 Merge resolution note (2026-12-12): the 2026-12-09 custom-prompt entry above is superseded by the 2026-12-12 Send-to-AI entries (required prompt, no server appendages, generic raw mode for custom prompts); the 2026-12-09 provider-reliability entry remains current (retry + `cleanupErrors` messaging kept).
 
+**Generic stitch fix (2026-12-15): custom prompts no longer single-call or reduce long lectures.** Live deployed-site testing with a PDF-style system prompt on the real 10,743-word lecture (`الطحاويه ٤`) produced only 1,161 clean words (11%): the generic path sent the whole 54k-char text in ONE call (the 200k-char single-call threshold), and for >200k texts it additionally re-sent all section outputs through the same prompt in a reduce pass. Fix in `frontend/src/lib/text/cleanup.ts`: single call only when the text fits one section (`sections.length <= 1`); otherwise map per section and `stitchSections` the outputs with NO reduce pass. Trade-off (deliberate): on long lectures a global instruction now applies per section, not once globally; short texts are unchanged. Evidence: `cleanup.test.ts` 15 passed (incl. new sub-200k multi-section stitch test), frontend tests 153 passed, `npm run typecheck` and `npm run lint` clean, plus live deployed-site retest below.
+
 ## Phase 9 � Export system
 
 **Goal:** Export readable Arabic and mixed-language transcripts.

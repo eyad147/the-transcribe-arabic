@@ -53,7 +53,7 @@ describe('Arabic lecture clean-up pipeline', () => {
 
   it('custom prompt sends one generic raw call with the whole text and no phase routing', async () => {
     const seen: CleanRequest[] = [];
-    const source = text(4200);
+    const source = text(1500);
     const result = await cleanupTranscript(client(undefined, seen), source, {
       targetWords: 2000,
       cleanPrompt: `  ${CUSTOM_PROMPT}  `,
@@ -67,10 +67,10 @@ describe('Arabic lecture clean-up pipeline', () => {
     expect(seen[0]?.sectionIndex).toBeUndefined();
     expect(result.text).toBe(`${source}.`);
     expect(result.outline).toBe('');
-    expect(result.sectionCount).toBe(3);
+    expect(result.sectionCount).toBe(1);
   });
 
-  it('custom prompt maps sections and reduces once when the text exceeds one request', async () => {
+  it('custom prompt maps sections and stitches them without a reduce pass', async () => {
     const seen: CleanRequest[] = [];
     const fake: CleanupClient = {
       clean: vi.fn(async (request) => {
@@ -90,15 +90,28 @@ describe('Arabic lecture clean-up pipeline', () => {
       cleanPrompt: CUSTOM_PROMPT,
     });
 
-    expect(seen.length).toBeGreaterThanOrEqual(3);
+    expect(seen.length).toBeGreaterThanOrEqual(2);
     expect(seen.every((request) => request.phase === 'raw')).toBe(true);
     expect(seen.every((request) => request.cleanPrompt === CUSTOM_PROMPT)).toBe(true);
-    const mapOutputs = seen
-      .slice(0, -1)
-      .map((request) => `OUT(${request.text.length})`)
-      .join('\n\n');
-    expect(seen[seen.length - 1]?.text).toBe(mapOutputs);
-    expect(result.text).toBe(`OUT(${mapOutputs.length})`);
+    const mapOutputs = seen.map((request) => `OUT(${request.text.length})`).join('\n\n');
+    expect(result.text).toBe(mapOutputs);
+    expect(result.sectionCount).toBe(seen.length);
+  });
+
+  it('custom prompt maps a sub-200k multi-section text per section and stitches', async () => {
+    const seen: CleanRequest[] = [];
+    const source = text(4200);
+    expect(source.trim().length).toBeLessThan(200_000);
+
+    const result = await cleanupTranscript(client(undefined, seen), source, {
+      targetWords: 2000,
+      cleanPrompt: CUSTOM_PROMPT,
+    });
+
+    expect(seen).toHaveLength(3);
+    expect(seen.every((request) => request.phase === 'raw')).toBe(true);
+    expect(result.sectionCount).toBe(3);
+    expect(result.text).toBe(seen.map((request) => `${request.text.trim()}.`).join('\n\n'));
   });
 
   it('drops an appendices response that echoes the cleaned body', async () => {
