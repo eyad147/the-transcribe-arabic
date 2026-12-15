@@ -64,7 +64,7 @@ const TIMEOUTS = {
   session: 15_000,
   capabilities: 15_000,
   transcribe: 10 * 60 * 1000,
-  clean: 2 * 60 * 1000,
+  clean: 10 * 60 * 1000,
 } as const;
 
 export function normalizeBaseUrl(value: string): string {
