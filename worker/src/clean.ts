@@ -15,15 +15,16 @@ import { parseRetryAfter } from './providers';
  * Documented stable default. Google explicitly deprecates model ids, so the
  * value is deployment configuration (`GEMINI_MODEL`) with this as the fallback.
  * Verified against ai.google.dev/gemini-api/docs/models on 2026-12-05.
- * gemini-3.8-flash is much slower per call than gemini-3.5-flash-lite
- * (observed ~100-210s per 500-word section vs ~3s), so the upstream budget
- * below is sized for it: one shared deadline across all retry attempts.
+ * gemini-3.6-flash is much slower per call than gemini-3.5-flash-lite
+ * (observed tens of seconds per 500-word section, with occasional
+ * max-token stops, vs ~3s), so the upstream budget below is sized for it:
+ * one shared deadline across all retry attempts.
  * Cloudflare imposes no wall-clock limit on HTTP-triggered Workers while the
  * client stays connected, and fetch waiting does not count against CPU time,
  * so a long model call is safe here as long as the browser waits longer
  * (frontend clean timeout exceeds this budget with headroom).
  */
-export const DEFAULT_GEMINI_MODEL = 'gemini-3.8-flash';
+export const DEFAULT_GEMINI_MODEL = 'gemini-3.6-flash';
 
 /** Total upstream budget in ms, shared across retry attempts (not per attempt). */
 export const CLEAN_UPSTREAM_TIMEOUT_MS = 900_000;

@@ -555,7 +555,7 @@ describe('clean-up route', () => {
       };
       apiKey: string;
     };
-    expect(request.url).toContain('gemini-3.8-flash:generateContent');
+    expect(request.url).toContain('gemini-3.6-flash:generateContent');
     expect(request.apiKey).toBe('test-gemini-key');
     expect(request.body.systemInstruction.parts[0]?.text).toBe(cleanPrompt.trim());
     expect(request.body.systemInstruction.parts[0]?.text).not.toContain(
