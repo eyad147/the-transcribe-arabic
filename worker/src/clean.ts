@@ -219,7 +219,14 @@ export async function handleClean(
         maxOutputTokens: 65_536,
       },
     });
+    // Success is judged on the parsed text, not just HTTP 200: models such
+    // as gemini-3.6-flash occasionally return STOP with only thought parts
+    // (observed live: 591 thought tokens, zero content parts), which must be
+    // retried like a transient 5xx instead of failing the section. Safety
+    // blocks are final and never retried.
     let attempt = 1;
+    let lastText = '';
+    let lastPayload: GeminiResponse | null = null;
     for (;;) {
       try {
         response = await fetchImpl(url, {
@@ -243,7 +250,40 @@ export async function handleClean(
         );
       }
 
-      if (response.ok) break;
+      if (response.ok) {
+        let payload: GeminiResponse;
+        try {
+          payload = (await response.json()) as GeminiResponse;
+        } catch {
+          payload = {};
+        }
+        const candidate = payload.candidates?.[0];
+        const finishReason = candidate?.finishReason;
+        if (
+          payload.promptFeedback?.blockReason ||
+          finishReason === 'SAFETY' ||
+          finishReason === 'PROHIBITED_CONTENT'
+        ) {
+          throw new HttpError(422, 'cleanup_blocked', 'The clean-up provider blocked this text.');
+        }
+        const attemptText = (candidate?.content?.parts ?? [])
+          .filter((part) => part.thought !== true && typeof part.text === 'string')
+          .map((part) => part.text as string)
+          .join('')
+          .trim();
+        if (attemptText) {
+          lastPayload = payload;
+          lastText = attemptText;
+          break;
+        }
+        lastPayload = payload;
+        lastText = '';
+        if (attempt >= CLEAN_MAX_ATTEMPTS || signal.aborted) break;
+        const sleep = deps.sleep ?? sleepMilliseconds;
+        await sleep(retryDelayMilliseconds(attempt, undefined, deps.random ?? Math.random));
+        attempt += 1;
+        continue;
+      }
       if (attempt >= CLEAN_MAX_ATTEMPTS || !isRetryableUpstreamStatus(response.status)) break;
       if (signal.aborted) break;
 
@@ -253,74 +293,48 @@ export async function handleClean(
       await sleep(retryDelayMilliseconds(attempt, retryAfterSeconds, deps.random ?? Math.random));
       attempt += 1;
     }
+    if (lastPayload !== null) {
+      if (!lastText) {
+        throw new HttpError(
+          502,
+          'provider_invalid_response',
+          'The clean-up provider returned no text.',
+        );
+      }
+      const finishReason = lastPayload.candidates?.[0]?.finishReason;
+      const result: CleanSuccessResponse = {
+        ok: true,
+        model,
+        text: lastText,
+        meta: {
+          inputChars: parsed.data.text.length,
+          outputChars: lastText.length,
+          elapsedMs: (deps.now ?? Date.now)() - started,
+          truncated: finishReason === 'MAX_TOKENS',
+        },
+        requestId,
+      };
+      return jsonResponse(result, 200, cors);
+    }
   } finally {
     clearTimeout(timeout);
   }
 
-  if (!response.ok) {
-    const status = response.status;
-    await response.body?.cancel().catch(() => undefined);
-    const retryAfter = parseRetryAfter(response.headers.get('retry-after'));
-    const code: ErrorCode =
-      status === 401 || status === 403
-        ? 'provider_auth_failed'
-        : status === 429
-          ? 'provider_rate_limited'
-          : status >= 500
-            ? 'provider_unavailable'
-            : 'provider_bad_request';
-    throw new HttpError(
-      code === 'provider_rate_limited' ? 429 : status >= 500 ? 503 : 502,
-      code,
-      undefined,
-      retryAfter,
-    );
-  }
-
-  let payload: GeminiResponse;
-  try {
-    payload = (await response.json()) as GeminiResponse;
-  } catch {
-    throw new HttpError(
-      502,
-      'provider_invalid_response',
-      'The clean-up provider returned invalid JSON.',
-    );
-  }
-
-  const blockReason = payload.promptFeedback?.blockReason;
-  const candidate = payload.candidates?.[0];
-  const finishReason = candidate?.finishReason;
-  if (blockReason || finishReason === 'SAFETY' || finishReason === 'PROHIBITED_CONTENT') {
-    throw new HttpError(422, 'cleanup_blocked', 'The clean-up provider blocked this text.');
-  }
-
-  const text = (candidate?.content?.parts ?? [])
-    .filter((part) => part.thought !== true && typeof part.text === 'string')
-    .map((part) => part.text as string)
-    .join('')
-    .trim();
-
-  if (!text) {
-    throw new HttpError(
-      502,
-      'provider_invalid_response',
-      'The clean-up provider returned no text.',
-    );
-  }
-
-  const result: CleanSuccessResponse = {
-    ok: true,
-    model,
-    text,
-    meta: {
-      inputChars: parsed.data.text.length,
-      outputChars: text.length,
-      elapsedMs: (deps.now ?? Date.now)() - started,
-      truncated: finishReason === 'MAX_TOKENS',
-    },
-    requestId,
-  };
-
-  return jsonResponse(result, 200, cors);
+  const status = response.status;
+  await response.body?.cancel().catch(() => undefined);
+  const retryAfter = parseRetryAfter(response.headers.get('retry-after'));
+  const code: ErrorCode =
+    status === 401 || status === 403
+      ? 'provider_auth_failed'
+      : status === 429
+        ? 'provider_rate_limited'
+        : status >= 500
+          ? 'provider_unavailable'
+          : 'provider_bad_request';
+  throw new HttpError(
+    code === 'provider_rate_limited' ? 429 : status >= 500 ? 503 : 502,
+    code,
+    undefined,
+    retryAfter,
+  );
 }

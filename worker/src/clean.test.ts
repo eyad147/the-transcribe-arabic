@@ -176,6 +176,58 @@ describe('handleClean transient retries', () => {
     expect(delays).toEqual([2000, 2000]);
   });
 
+  it('retries an empty 200 (thoughts-only response) and then succeeds', async () => {
+    // gemini-3.6-flash occasionally returns STOP with only thought parts and
+    // no content; that must be retried, not surfaced as an empty result.
+    let calls = 0;
+    const fetchImpl: typeof fetch = async () => {
+      calls += 1;
+      if (calls === 1) {
+        return new Response(
+          JSON.stringify({
+            candidates: [
+              {
+                finishReason: 'STOP',
+                content: { parts: [{ thought: true, text: 'thinking only, no answer' }] },
+              },
+            ],
+          }),
+          { status: 200, headers: { 'content-type': 'application/json' } },
+        );
+      }
+      return upstreamSuccess();
+    };
+
+    const response = await handleClean(testRequest(), testEnv(), {}, 'req_empty_retry', {
+      fetchImpl,
+      sleep: async () => undefined,
+      random: () => 0,
+    });
+
+    expect(response.status).toBe(200);
+    expect(calls).toBe(2);
+  });
+
+  it('surfaces provider_invalid_response when every attempt returns no text', async () => {
+    let calls = 0;
+    const fetchImpl: typeof fetch = async () => {
+      calls += 1;
+      return new Response(
+        JSON.stringify({ candidates: [{ finishReason: 'STOP', content: { parts: [] } }] }),
+        { status: 200, headers: { 'content-type': 'application/json' } },
+      );
+    };
+
+    await expect(
+      handleClean(testRequest(), testEnv(), {}, 'req_all_empty', {
+        fetchImpl,
+        sleep: async () => undefined,
+        random: () => 0,
+      }),
+    ).rejects.toMatchObject({ code: 'provider_invalid_response', status: 502 });
+    expect(calls).toBe(3);
+  });
+
   it('retries 429 only when Retry-After permits and keeps retries capped', async () => {
     let calls = 0;
     const delays: number[] = [];

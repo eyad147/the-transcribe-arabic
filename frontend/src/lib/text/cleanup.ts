@@ -189,18 +189,21 @@ function ensureNotAborted(signal?: AbortSignal): void {
 /**
  * Provider-call failures worth retrying for a slow model: the Worker already
  * retries upstream a few times within seconds, which is not enough patience
- * for gemini-3.8-flash demand spikes (observed to last over a minute). One
+ * for gemini-3.6-flash demand spikes (observed to last over a minute). One
  * failed section must not abort a long clean-up and discard every section
  * completed so far, so cleanup retries transient failures with backoff.
  * Duck-typed on the ApiError shape (status/code) so this module stays
  * independent of the API client; plain Errors and non-transient 4xx
  * (invalid request, unauthorized, blocked, ...) propagate immediately.
+ * `provider_invalid_response` (empty/unreadable 200) is transient here
+ * because gemini-3.6-flash occasionally returns STOP with no content parts.
  */
 const TRANSIENT_CLEAN_CODES: ReadonlySet<string> = new Set([
   'provider_timeout',
   'provider_network_error',
   'provider_rate_limited',
   'provider_unavailable',
+  'provider_invalid_response',
   'server_error',
 ]);
 
